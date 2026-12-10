@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import time
 import uuid
@@ -16,9 +17,10 @@ import httpx
 from filelock import FileLock, Timeout
 from platformdirs import user_cache_path
 
+from .. import __version__
 from ..errors import UmapError
 
-USER_AGENT = "umap-art/0.1 (+https://github.com/U-C4N/Umap)"
+USER_AGENT = f"umap-art/{__version__} (+https://github.com/U-C4N/Umap)"
 
 
 def cache_root(path: Path | None) -> Path:
@@ -94,13 +96,18 @@ def store_raw(root: Path, data: bytes, suffix: str) -> dict:
 
 
 def request_bytes(client: httpx.Client, method: str, url: str, budget: Budget,
-                  *, max_bytes: int | None = None, retries: int = 2, **kwargs) -> tuple[bytes, dict]:
+                  *, max_bytes: int | None = None, retries: int = 2,
+                  read_timeout: float = 30, **kwargs) -> tuple[bytes, dict]:
     """Count decompressed response bytes and bound retry sleeps by a common deadline."""
     validate_url(url)
+    if (isinstance(read_timeout, bool) or not isinstance(read_timeout, (int, float))
+            or not math.isfinite(read_timeout) or read_timeout <= 0):
+        raise ValueError("Read timeout must be positive and finite")
     last_error = None
     for attempt in range(retries + 1):
         try:
-            timeout = httpx.Timeout(min(30, budget.remaining()), connect=min(10, budget.remaining()))
+            timeout = httpx.Timeout(min(read_timeout, budget.remaining()),
+                                    connect=min(10, budget.remaining()))
             with client.stream(method, url, timeout=timeout, **kwargs) as response:
                 if response.status_code in {429, 502, 503, 504} and attempt < retries:
                     try:
@@ -132,7 +139,8 @@ def request_bytes(client: httpx.Client, method: str, url: str, budget: Budget,
             if attempt < retries:
                 delay = min(float(2**attempt), budget.remaining())
                 time.sleep(delay)
-    raise UmapError("source_unavailable", "Could not read the online provider", {"url": url}) from last_error
+    raise UmapError("source_unavailable", "Could not read the online provider",
+                    {"url": url, "transport_error": type(last_error).__name__}) from last_error
 
 
 def new_client() -> httpx.Client:

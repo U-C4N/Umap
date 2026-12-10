@@ -1,5 +1,114 @@
 # Validation and release status
 
+## v0.5.0 multilingual Studio candidate
+
+On 10 December 2026 the local Windows checkout passed 415 offline core and HTTP
+tests and 12 Chromium tests. The language test exercised 13 complete UI catalogs
+at a 375-pixel viewport, the initial English selection, changes of language,
+reload and recovery from an unsupported stored value. The saved-region test
+started in Japanese, continued in Polish and verified English printed labels.
+Reports are in `.cache/i18n-core.xml` and `.cache/i18n-browser.xml`.
+
+Photon found Paris in France and Roma in Italy. Studio exported one-page PDFs
+and PNGs from live map data in both cities. The first Paris request at 1:3,000
+hit Overpass downtime. The Paris test passed at 1:1,500 with ocean acquisition
+disabled (882 features). Roma passed at 1:3,000 with ocean acquisition enabled
+(1,758 features). Each project ZIP was then imported into a fresh Studio
+workspace and used to create an offline project in Chromium, with external
+requests blocked. The French and Italian interfaces retained their respective
+dataset IDs. Outputs and test metadata are in `outputs/v0.5.0-cities/`.
+
+The portable candidate is in `dist/v0.5.0-i18n/`. Its frozen-worker self-test
+passed. All 1,286 manifest files were verified after extraction. The language
+switching and offline saved-region browser tests both passed against that
+extracted EXE (see `.cache/i18n-exe.xml`). The tested ZIP
+is 100,477,672 bytes with SHA-256
+`38ce1b7e5fe7021949a3f391cee592bab713a7fd9c64d08acce24b75ad0d9685`.
+
+## v0.5.0 saved regions candidate
+
+On 9 December 2026, the Windows development checkout passed **414 offline core
+and HTTP tests** on Python 3.14.10. All **11 Chromium tests** passed against
+the candidate wheel using the locked Playwright browser. Ruff and the Studio
+JavaScript syntax checks passed. The local reports are
+`.cache/v050-core.xml` and `.cache/v050-browser.xml`.
+
+The saved-region test created an independent Kadıköy pocket guide from a poster,
+checked both PDF pages at A5 size, and opened its ZIP in a fresh workspace with
+the same dataset ID. The network guards recorded zero external browser, server
+or worker attempts. A separate test exercised an explicit download with a
+controlled 502 response and recovered the saved wizard draft.
+
+The portable build passed its frozen-worker self-test. After extracting
+`UmapStudio-0.5.0-windows-x64.zip`, we verified all 1,273 files listed in its
+manifest and repeated the saved-region browser test against the extracted EXE.
+The app ran with Python removed from PATH and a rejecting proxy for provider HTTP.
+The result is in `.cache/v050-exe.xml`. The tested ZIP is 100,428,637 bytes
+with SHA-256 `ce81a36cdb31d56d68d42a1b6151320d4ec5f7bac2295244661e56bd94db1f89`.
+These are local candidate results. Stable promotion requires its own CI and
+manual evidence.
+
+## v0.4.0 Studio candidate
+
+The 0.4.0 candidate required schema-1 evidence with
+Inkscape, pilot and reference performance groups all passed. Earlier versions'
+waivers do not apply. Actual human/device acceptance is pending; no result is
+inferred from implementation, screenshots or local tests.
+
+Local development verification on Windows / Python 3.14.10 passed **409 offline
+tests** (the live-provider test and nine browser tests excluded), **nine real
+Chromium tests**, Ruff, and JavaScript syntax checks. Reports are
+`.cache/tfinal-results.xml` and `.cache/bfinal-results.xml`. The browser tests cover
+all five presets, portable ZIP reimport, camera photo/bearing edits, revision
+conflicts, preserving edits made while a refresh is completing, and a controlled
+502 failure followed by retry and successful real-worker rendering of synthetic
+data. These are
+working-tree checks, not a completed canonical CI or human acceptance record.
+
+On 7 November 2026 the Windows x64 portable application was also built and
+verified with Python removed from `PATH`. Its frozen workers rendered all five
+presets, the pocket reverse and full PNG/SVG/PDF/project ZIP output. The checks
+are recorded in the built application's `self-test.json` and
+`build-manifest.json`; this is a development build, not a signed public release.
+
+The actual user's failed Kadıköy job contained an Overpass HTTP 502. Subsequent
+provider probes timed out, while Photon and the OSM editing API answered. After
+the fixes, an explicit retry through the final frozen EXE's normal HTTP/worker
+path succeeded in **172.72 s** and atomically saved **r2** of the same project.
+It used the configured primary Overpass endpoint (OSM timestamp
+`2026-11-07T13:27:21Z`) and Overture `2026-10-21.0`, with ocean enabled and 2,874
+features. The report is `.cache/desktop-live-retry.json`. This live observation
+is separate from the deterministic offline tests and does not establish future
+provider availability or the reference-device performance target.
+
+One development benchmark run passed all ten phases: classic cold export
+**7.38 s**, two-sided A5 pocket export **2.90 s**, one 4K card **2.14 s**, twelve
+4K cards **13.58 s**, and warm active-card preview **0.66 s**. Largest sampled
+backend RSS was **403 MiB**. The measured host reports 24 physical cores and about
+64 GB RAM; it is not the 4-core/16-GB reference device. The report is
+`.cache/b4/579caf3cfe4643cfaf5654125338bb54/benchmark.json`; its fixture hashes,
+versions and machine details identify this development observation.
+
+The automated plan retains nine Windows/Linux/macOS × Python 3.12/3.13/3.14
+configurations for core and HTTP checks. Required Ubuntu and Windows Chromium
+jobs use Python 3.14 and the same canonical CI wheel. Browser/server/worker checks
+block public networking; installed core checks keep Studio and MCP optional.
+
+`scripts/benchmark.py --check` includes fixed synthetic geometry and twelve distinct
+reference images. Proposed acceptance budgets are 30 seconds for classic full
+export, 5 seconds for warm active-page preview, 60 seconds for a two-sided pocket
+guide, 30 seconds for one 4K camera card and 240 seconds for twelve 4K cards.
+Sampled backend/worker RSS remains limited to 2 GiB. These are targets, not
+measurements or supported-device guarantees. Reports identify fixture hashes,
+photo dimensions, versions and actual hardware; browser memory is outside this
+backend budget. Three independent physical reference-device runs must all pass.
+
+The final-version 0.4.0 wheel/sdist are distributed as unpublished CI artifacts or
+through a draft Release for manual testing. Evidence is attached as Release assets
+without another source commit. Stable promotion transfers those exact files.
+An expired artifact, a changed candidate or missing/failed/skipped browser job
+prevents promotion. See [acceptance](release-acceptance.md) and [publishing](publishing.md).
+
 ## v0.2.0 release implementation — 23 October 2026
 
 The offline demo, portable real-data examples, gallery and release promotion

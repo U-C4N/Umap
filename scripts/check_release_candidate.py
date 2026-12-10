@@ -28,6 +28,8 @@ WORKFLOW = ".github/workflows/ci.yml"
 ARTIFACT_NAME = "umap-ubuntu-24.04-py3.14"
 API = "https://api.github.com"
 MAX_PACKAGE_BYTES = 100 * 1024 * 1024
+STUDIO_BROWSER_JOBS = {"Studio browser / ubuntu-24.04", "Studio browser / windows-2025"}
+STUDIO_VERSIONS = {"0.4.0", "0.5.0"}
 
 
 def require(condition, message):
@@ -83,6 +85,8 @@ def validate_manifest(value, version, commit):
     require(isinstance(value, dict) and value.get("schema_version") in ("1", "2"),
             "Unsupported evidence schema")
     schema = value["schema_version"]
+    if version in STUDIO_VERSIONS:
+        require(schema == "1", f"Umap {version} requires schema 1 and all manual acceptances passed")
     required = {"schema_version", "version", "candidate_sha", "ci_run_id", "artifact_id",
                 "files", "manual"}
     if schema == "2":
@@ -169,6 +173,21 @@ def validate_artifact(artifact, manifest):
             "Artifact does not belong to the candidate run/commit")
     require(0 < artifact.get("size_in_bytes", 0) <= MAX_PACKAGE_BYTES,
             "Candidate artifact size is invalid")
+
+
+def validate_browser_jobs(value):
+    """A green workflow alone can include skipped or continued-on-error jobs."""
+    require(isinstance(value, dict) and isinstance(value.get("jobs"), list),
+            "Missing Studio browser job evidence")
+    jobs = value["jobs"]
+    require(type(value.get("total_count")) is int
+            and value["total_count"] == len(jobs), "Incomplete candidate jobs response")
+    for name in STUDIO_BROWSER_JOBS:
+        matches = [job for job in jobs if job.get("name") == name]
+        require(len(matches) == 1, f"Missing or duplicated required browser job: {name}")
+        require(matches[0].get("status") == "completed"
+                and matches[0].get("conclusion") == "success",
+                f"Required browser job has not passed: {name}")
 
 
 def verify_metadata(body, kind, version):
@@ -289,6 +308,9 @@ def collect_candidate(event, client, version, commit):
         f"{prefix}/releases/assets/{asset['id']}", binary=True, maximum=256 * 1024)), version, commit)
     run = client.read(f"{prefix}/actions/runs/{manifest['ci_run_id']}")
     validate_run(run, manifest)
+    if version in STUDIO_VERSIONS:
+        validate_browser_jobs(client.read(
+            f"{prefix}/actions/runs/{manifest['ci_run_id']}/jobs?per_page=100"))
     candidates = client.read(
         f"{prefix}/actions/runs/{manifest['ci_run_id']}/artifacts?per_page=100")["artifacts"]
     matches = [a for a in candidates if a.get("id") == manifest["artifact_id"]]

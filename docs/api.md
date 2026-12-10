@@ -1,10 +1,21 @@
 # Recipes and Python API
 
 The stable API is `MapSpec`, `RenderResult`, and `render(spec, output_dir=..., places_csv=...)`.
+The optional [local Studio](studio.md) is an HTTP adapter over the same service;
+its session, draft and job fields do not change the public recipe/result schemas.
 The renderer also accepts a recipe file path. Relative snapshot and photo paths are then
 resolved against that file. When constructing a model from JSON text yourself,
 resolve its snapshot against the original recipe directory before calling render.
 Unknown fields and schema versions are rejected.
+
+In a local Studio session, `GET /api/regions` lists saved geographic datasets
+from workspace revisions. Each entry includes a `dataset_id`, source map ID and
+title, geographic bounds, starting center and scale, ocean setting and source
+dates. To start an independent design offline, pass the chosen `dataset_id`
+alongside the new `spec` and `request_id` to `POST /api/maps`. Provide a center
+or bounding box in the recipe. The server checks the snapshot and frame before
+queuing the first preview. Existing v1 recipes and portable bundles can be reused
+after import.
 
 Version 0.2 reads existing v1 recipes with the same classic layout defaults.
 The added poster fields still use `schema_version="1"`; recipes containing these

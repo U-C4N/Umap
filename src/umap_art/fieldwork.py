@@ -98,11 +98,13 @@ def _camera_arrow(origin, angle, frame, ink, accent):
         _circle("camera-position", x, y, 4.5, ScenePaint(fill=ink, stroke="#FFFFFF", width_pt=1.8))))
 
 
-def _field_cards(base, prepared, spec, ink, accent):
+def _field_cards(base, prepared, spec, ink, accent, *, place_id=None):
     x, map_bottom, width, map_height = base.frame
     top, right = base.height_pt-x, x+width
     map_top = map_bottom+map_height
-    anchors = place_anchors(prepared, spec)
+    selected = [(n, place) for n, place in enumerate(spec.places, 1)
+                if place_id is None or place.id == place_id]
+    anchors = place_anchors(prepared, spec, places=[place for _, place in selected])
     project = Transformer.from_crs("EPSG:4326", prepared.crs, always_xy=True)
     geod = Geod(ellps="WGS84")
     turkish = spec.language == "tr"
@@ -121,15 +123,19 @@ def _field_cards(base, prepared, spec, ink, accent):
         _rect("station-rule", x, panel_bottom, width, 0.5, ScenePaint(fill=ink, opacity=0.35)),
         _rect("footer-rule", x, x+9, width, 0.55, ScenePaint(fill=ink, opacity=0.4)),
     ]
-    for n, place in enumerate(spec.places, 1):
+    for n, place in selected:
         lon, lat = place.coordinates
         fx, fy = project.transform(*geod.fwd(lon, lat, place.bearing, 10)[:2])
         cx, cy = project.transform(lon, lat)
         arrow = _camera_arrow(anchors[place.id], math.atan2(fy-cy, fx-cx), base.frame, ink, accent)
         station = SceneText("station", place.label, x, top-40, spec.page.title_size_pt or 22, ink, bold=True)
-        _, height, descent = _preflight_text(station, width)
+        try:
+            _, height, descent = _preflight_text(station, width)
+        except UmapError as exc:
+            raise UmapError(exc.code, exc.message, exc.details | {"place_id": place.id}) from exc
         if station.y-descent <= map_top+17 or station.y+height-descent > top-14:
-            raise UmapError("TEXT_OVERFLOW", "Station name does not fit the field card header")
+            raise UmapError("TEXT_OVERFLOW", "Station name does not fit the field card header",
+                            {"place_id": place.id, "id": "station"})
         scale = f"1 : {base.scale_denominator:,.0f}".replace(",", " ")
         cardinal = (("K", "KD", "D", "GD", "G", "GB", "B", "KB") if turkish
                     else ("N", "NE", "E", "SE", "S", "SW", "W", "NW"))
@@ -159,7 +165,10 @@ def _field_cards(base, prepared, spec, ink, accent):
         y = photo_top-12
         for i, line in enumerate(lines):
             item = SceneText(f"note-{i}", line, note_x, y, 10, ink)
-            _preflight_text(item, note_width)
+            try:
+                _preflight_text(item, note_width)
+            except UmapError as exc:
+                raise UmapError(exc.code, exc.message, exc.details | {"place_id": place.id}) from exc
             texts.append(item)
             y -= 14
         if y < photo_bottom+22:
@@ -174,9 +183,22 @@ def _field_cards(base, prepared, spec, ink, accent):
                       (x+1, photo_bottom+1, photo_width-2, photo_top-photo_bottom-2)))
 
 
-def print_pages(base, prepared, spec):
+def print_pages(base, prepared, spec, *, page_id=None):
+    """Compose only a requested logical page, or every page for a full export."""
     theme = THEMES[spec.style.theme]
     ink, accent = spec.style.ink or theme["ink"], spec.style.accent or theme["accent"]
     if spec.page.layout == "field_cards":
-        return list(_field_cards(base, prepared, spec, ink, accent))
+        place_id = None
+        if page_id is not None:
+            ids = {f"field-card:{place.id}": place.id for place in spec.places}
+            if page_id not in ids:
+                raise UmapError("PAGE_NOT_FOUND", "Unknown camera station page", {"page_id": page_id})
+            place_id = ids[page_id]
+        return list(_field_cards(base, prepared, spec, ink, accent, place_id=place_id))
+    if page_id not in (None, "pocket-front", "pocket-back"):
+        raise UmapError("PAGE_NOT_FOUND", "Unknown pocket guide page", {"page_id": page_id})
+    if page_id == "pocket-front":
+        return [replace(base, view="pocket-front")]
+    if page_id == "pocket-back":
+        return [_pocket_back(base, spec, ink, accent)]
     return [replace(base, view="pocket-front"), _pocket_back(base, spec, ink, accent)]

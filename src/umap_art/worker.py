@@ -23,10 +23,21 @@ def main():
     from .errors import UmapError
     from .models import MapSpec
     from .service import render
+    from .storage import atomic_json
     threading.Thread(target=_watch_owner, name="umap-owner-watchdog", daemon=True).start()
     try:
+        def progress(value):
+            if request.get("progress_file"):
+                try:
+                    atomic_json(Path(request["progress_file"]), value)
+                except OSError:
+                    # On Windows a simultaneous reader can briefly deny replace.
+                    # Progress is advisory; it must not fail an otherwise valid job.
+                    pass
+
         result = render(MapSpec.model_validate(request["spec"]), output_dir=request["output_dir"],
-                        refresh=request.get("refresh", False))
+                        refresh=request.get("refresh", False),
+                        render_options=request.get("render_options"), progress_callback=progress)
         message = {"result": result.model_dump(mode="json")}
     except Exception as exc:
         message = {"error": exc.to_dict() if isinstance(exc, UmapError) else

@@ -26,7 +26,7 @@ from .storage import file_hash
 
 _TERMINAL = {"succeeded", "failed", "cancelled", "interrupted"}
 _PROVIDERS = ("photon_url", "overpass_url", "overture_catalog_url")
-_EDITABLE = {"title", "subtitle", "language", "page", "style", "views", "places"}
+_EDITABLE = {"title", "subtitle", "language", "page", "style", "views", "places", "area"}
 
 
 def _json(value: Any) -> str:
@@ -81,7 +81,9 @@ class Workspace:
             if set(provider_urls) - set(_PROVIDERS):
                 raise UmapError("INVALID_PROVIDER", "Unknown provider configuration")
             self._providers.update(provider_urls)
-        self._lock = FileLock(str(self._safe(self.root / ".workspace.lock")))
+        # The HTTP lifespan may close on a different thread from construction.
+        # Workspace ownership belongs to this object, not to a thread-local lock counter.
+        self._lock = FileLock(str(self._safe(self.root / ".workspace.lock")), thread_local=False)
         try:
             self._lock.acquire(timeout=0)
         except Timeout as exc:
@@ -107,6 +109,11 @@ class Workspace:
                 id TEXT PRIMARY KEY, job_id TEXT NOT NULL, metadata TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS candidates(id TEXT PRIMARY KEY, value TEXT NOT NULL);
         """)
+        # Additive migration: existing revisions and job results remain readable.
+        columns = {row[1] for row in self._db.execute("PRAGMA table_info(jobs)")}
+        if "render_options" not in columns:
+            self._db.execute("ALTER TABLE jobs ADD COLUMN render_options TEXT")
+        self._db.execute("PRAGMA user_version=1")
         self._db.execute(
             "UPDATE jobs SET state='interrupted',finished=?,error=? "
             "WHERE state IN ('queued','running','cancelling')",
@@ -136,17 +143,22 @@ class Workspace:
         if self._closed.is_set():
             raise UmapError("WORKSPACE_CLOSED", "Workspace is closed")
 
-    def _spec(self, value: dict) -> MapSpec:
+    def _input(self, value: dict) -> dict:
+        """Apply trusted provider/path boundaries before model or draft validation."""
         raw = json.loads(_json(value))
         source = raw.setdefault("source", {})
         if not isinstance(source, dict):
-            return MapSpec.model_validate(raw)
+            return raw
         for field, url in self._providers.items():
             if field in source and source[field] not in (url, getattr(SourceSpec(), field)):
                 raise UmapError("PROVIDER_NOT_ALLOWED", "Provider URLs require startup configuration")
             source[field] = url
         if source.get("snapshot"):
             source["snapshot"] = str(self._safe(source["snapshot"]))
+        return raw
+
+    def _spec(self, value: dict) -> MapSpec:
+        raw = self._input(value)
         spec = MapSpec.model_validate(raw)
         from .places import store_photo
         from .styles import validate_style
@@ -195,20 +207,117 @@ class Workspace:
         return spec
 
     def _queue(self, map_id: str, revision: int, kind: str, spec: dict,
-               base_revision: int | None = None) -> str:
+               base_revision: int | None = None, render_options: dict | None = None) -> str:
+        if render_options is not None:
+            from .preview import selected_pages
+            selected_pages(MapSpec.model_validate(spec), render_options)
+        if kind == "preview" and (render_options or {}).get("owner") == "studio":
+            # Only Studio previews are superseded. Exports, creates and refreshes
+            # always retain their individual lifecycle and outputs.
+            rows = self._db.execute(
+                "SELECT id,state,render_options FROM jobs WHERE map_id=? "
+                "AND kind='preview' AND state IN ('queued','running')", (map_id,)).fetchall()
+            for old in rows:
+                if json.loads(old["render_options"] or "{}").get("owner") == "studio":
+                    state = "cancelled" if old["state"] == "queued" else "cancelling"
+                    self._db.execute("UPDATE jobs SET state=?,finished=? WHERE id=?",
+                                     (state, time.time() if state == "cancelled" else None, old["id"]))
         waiting = self._db.execute("SELECT COUNT(*) FROM jobs WHERE state='queued'").fetchone()[0]
         if waiting >= 4:
             raise UmapError("QUEUE_FULL", "Four jobs are already waiting")
         job_id = _id("job")
         self._db.execute(
-            "INSERT INTO jobs(id,map_id,revision,kind,state,spec,created,base_revision) "
-            "VALUES(?,?,?,?,'queued',?,?,?)",
-            (job_id, map_id, revision, kind, _json(spec), time.time(), base_revision))
+            "INSERT INTO jobs(id,map_id,revision,kind,state,spec,created,base_revision,render_options) "
+            "VALUES(?,?,?,?,'queued',?,?,?,?)",
+            (job_id, map_id, revision, kind, _json(spec), time.time(), base_revision,
+             _json(render_options) if render_options is not None else None))
         self._wake.set()
         return job_id
 
-    def create_map(self, spec: dict, request_id: str | None = None, places_csv: str | None = None) -> dict:
+    def _region_rows(self, dataset_id: str | None = None):
+        query = ("SELECT map_id,revision,spec,snapshot,dataset_id FROM revisions "
+                 "WHERE dataset_id IS NOT NULL AND snapshot IS NOT NULL")
+        params = ()
+        if dataset_id is not None:
+            query += " AND dataset_id=?"
+            params = (dataset_id,)
+        with self._guard:
+            self._ensure_open()
+            return self._db.execute(query + " ORDER BY created,map_id,revision", params).fetchall()
+
+    def _region_data(self, row):
+        from .service import load_snapshot
+
+        path = self._safe(row["snapshot"])
+        data, identity = load_snapshot(path)
+        if identity != row["dataset_id"]:
+            raise UmapError("SNAPSHOT_INTEGRITY", "Saved data differs from the recorded region")
+        return path, data
+
+    def list_regions(self) -> list[dict]:
+        from .geometry import compute_extent
+
+        regions = {}
+        for row in self._region_rows():
+            identity = row["dataset_id"]
+            if identity in regions:
+                continue
+            try:
+                _, data = self._region_data(row)
+            except UmapError:
+                # Another revision may still hold a usable copy.
+                continue
+            spec = MapSpec.model_validate_json(row["spec"])
+            center, scale = spec.area.center, spec.area.scale_denominator
+            if spec.area.bbox:
+                west, south, east, north = spec.area.bbox
+                center = ((west + east) / 2, (south + north) / 2)
+                scale = compute_extent(spec).scale_denominator
+            sources = {item.get("provider"): item for item in data.sources}
+            regions[identity] = {
+                "dataset_id": identity, "map_id": row["map_id"], "title": spec.title,
+                "bbox": data.bbox, "center": center, "scale_denominator": scale,
+                "include_ocean": spec.source.include_ocean,
+                "osm_timestamp": sources.get("overpass", {}).get("data_timestamp"),
+                "overture_release": sources.get("overture", {}).get("release"),
+            }
+        return list(regions.values())
+
+    def _use_region(self, spec: MapSpec, dataset_id: str) -> MapSpec:
+        from .geometry import compute_extent
+        from .service import check_snapshot_frame
+
+        if spec.area.place or spec.source.snapshot:
+            raise UmapError("INVALID_REGION", "Select one saved region and specify its map frame")
+        frame = compute_extent(spec)
+        failure = UmapError("REGION_NOT_FOUND", "The saved region is unavailable")
+        for row in self._region_rows(dataset_id):
+            try:
+                path, data = self._region_data(row)
+            except UmapError as exc:
+                failure = exc
+                continue
+            saved_source = MapSpec.model_validate_json(row["spec"]).source
+            if "include_ocean" not in spec.source.model_fields_set:
+                spec.source.include_ocean = saved_source.include_ocean
+            if any(getattr(spec.source, key) != getattr(saved_source, key)
+                   for key in ("include_ocean", "overpass_url", "overture_catalog_url")):
+                raise UmapError("SNAPSHOT_SOURCES", "The saved region uses different source settings")
+            check_snapshot_frame(path, data, spec, frame.bbox)
+            spec.source.snapshot = str(path)
+            spec.source.offline = True
+            return spec
+        raise failure
+
+    def create_map(self, spec: dict, request_id: str | None = None, places_csv: str | None = None,
+                   *, render_options: dict | None = None, dataset_id: str | None = None) -> dict:
         payload = {"method": "create_map", "spec": spec}
+        if dataset_id is not None:
+            if not isinstance(dataset_id, str) or not dataset_id:
+                raise UmapError("INVALID_REGION", "Select a saved region")
+            payload["dataset_id"] = dataset_id
+        if render_options is not None:
+            payload["render_options"] = render_options
         if places_csv is not None:
             payload["places_csv"] = places_csv
         with self._guard, self._db:
@@ -220,12 +329,15 @@ class Workspace:
 
                 spec = {**spec, "places": [p.model_dump(mode="json") for p in
                                           read_places_csv(self._safe(places_csv))]}
-            checked = self._spec(spec).model_dump(mode="json")
+            model = self._spec(spec)
+            if dataset_id is not None:
+                model = self._use_region(model, dataset_id)
+            checked = model.model_dump(mode="json")
             map_id = _id("map")
             self._db.execute("INSERT INTO maps VALUES(?,1)", (map_id,))
             self._db.execute("INSERT INTO revisions VALUES(?,1,?,?,NULL,?)",
                              (map_id, _json(checked), checked["source"]["snapshot"], time.time()))
-            job_id = self._queue(map_id, 1, "create", checked)
+            job_id = self._queue(map_id, 1, "create", checked, render_options=render_options)
             result = {"map_id": map_id, "revision": 1, "job_id": job_id}
             self._remember(request_id, payload, result)
             return result
@@ -247,10 +359,35 @@ class Workspace:
                     "jobs": [dict(job) for job in jobs],
                     "diagnostics": details.get("diagnostics", []), "artifacts": artifacts}
 
+    def list_maps(self) -> list[dict]:
+        with self._guard:
+            self._ensure_open()
+            rows = self._db.execute(
+                "SELECT m.id,m.revision,r.spec,r.created FROM maps m JOIN revisions r "
+                "ON r.map_id=m.id AND r.revision=m.revision ORDER BY r.created DESC").fetchall()
+            return [{"map_id": row["id"], "revision": row["revision"],
+                     "title": json.loads(row["spec"])["title"],
+                     "layout": json.loads(row["spec"])["page"]["layout"],
+                     "updated_at": row["created"]} for row in rows]
+
+    def history(self, map_id: str) -> list[dict]:
+        with self._guard:
+            self._ensure_open()
+            self._revision(map_id)
+            rows = self._db.execute(
+                "SELECT revision,created,spec,dataset_id FROM revisions WHERE map_id=? "
+                "ORDER BY revision DESC", (map_id,)).fetchall()
+            return [{"revision": row["revision"], "created": row["created"],
+                     "title": json.loads(row["spec"])["title"],
+                     "dataset_id": row["dataset_id"]} for row in rows]
+
     def edit_map(self, map_id: str, base_revision: int, changes: dict | None = None,
-                 restore_revision: int | None = None, request_id: str | None = None) -> dict:
+                 restore_revision: int | None = None, request_id: str | None = None,
+                 *, render_options: dict | None = None) -> dict:
         payload = {"method": "edit_map", "map_id": map_id, "base_revision": base_revision,
                    "changes": changes, "restore_revision": restore_revision}
+        if render_options is not None:
+            payload["render_options"] = render_options
         with self._guard, self._db:
             prior = self._existing_request(request_id, payload)
             if prior:
@@ -271,13 +408,15 @@ class Workspace:
                 dataset_id = restored["dataset_id"]
             else:
                 if not changes or set(changes) - _EDITABLE:
-                    raise UmapError("INVALID_EDIT", "Only title, subtitle, language, page, style, views, places are editable")
+                    raise UmapError("INVALID_EDIT", "Only title, subtitle, language, page, style, views, places, area are editable")
                 raw = _merge(before, changes)
                 dataset_id = current["dataset_id"]
             checked = self._spec(raw).model_dump(mode="json")
-            # A paper change in center+scale mode can expand acquisition coverage. Fail
-            # clearly instead of pretending the old snapshot covers the new extent.
-            if checked["page"] != before["page"]:
+            if checked["area"].get("place"):
+                raise UmapError("LOCATION_SELECTION_REQUIRED", "Select coordinates or a location candidate first")
+            # Every extent-affecting change is checked against its own pinned data,
+            # including area changes and restoration of a previous dataset.
+            if checked["page"] != before["page"] or checked["area"] != before["area"]:
                 from .geometry import compute_extent
                 from .service import load_snapshot
                 dataset, _ = load_snapshot(Path(checked["source"]["snapshot"]))
@@ -285,13 +424,14 @@ class Workspace:
                 bbox = area.bbox
                 if not (dataset.bbox[0] - 1e-7 <= bbox[0] and dataset.bbox[1] - 1e-7 <= bbox[1]
                         and dataset.bbox[2] + 1e-7 >= bbox[2] and dataset.bbox[3] + 1e-7 >= bbox[3]):
-                    raise UmapError("SNAPSHOT_COVERAGE", "Page change exceeds saved data; pass changes to refresh_map_data explicitly")
+                    raise UmapError("SNAPSHOT_COVERAGE", "The requested area exceeds saved data; refresh explicitly to acquire it")
             revision = base_revision + 1
             self._db.execute("INSERT INTO revisions VALUES(?,?,?,?,?,?)",
                              (map_id, revision, _json(checked), checked["source"]["snapshot"], dataset_id, time.time()))
             self._db.execute("UPDATE maps SET revision=? WHERE id=?", (revision, map_id))
-            preview_spec = self._preview(checked)
-            job_id = self._queue(map_id, revision, "preview", preview_spec)
+            options = render_options if render_options is not None else {
+                "profile": "preview", "all_pages": True}
+            job_id = self._queue(map_id, revision, "preview", checked, render_options=options)
             result = {"map_id": map_id, "revision": revision, "job_id": job_id,
                       "changes": _diff(before, checked)}
             self._remember(request_id, payload, result)
@@ -303,10 +443,13 @@ class Workspace:
                              "bundle": False})
 
     def refresh_map_data(self, map_id: str, base_revision: int,
-                         request_id: str | None = None, changes: dict | None = None) -> dict:
+                         request_id: str | None = None, changes: dict | None = None,
+                         *, render_options: dict | None = None) -> dict:
         payload = {"method": "refresh_map_data", "map_id": map_id, "base_revision": base_revision}
         if changes is not None:
             payload["changes"] = changes
+        if render_options is not None:
+            payload["render_options"] = render_options
         with self._guard, self._db:
             prior = self._existing_request(request_id, payload)
             if prior:
@@ -321,16 +464,21 @@ class Workspace:
                 spec = _merge(spec, changes)
             spec["source"].update(snapshot=None, offline=False)
             spec = self._spec(spec).model_dump(mode="json")
-            job_id = self._queue(map_id, base_revision + 1, "refresh", spec, base_revision)
+            if spec["area"].get("place"):
+                raise UmapError("LOCATION_SELECTION_REQUIRED", "Select coordinates or a location candidate first")
+            job_id = self._queue(map_id, base_revision + 1, "refresh", spec, base_revision,
+                                 render_options=render_options)
             result = {"map_id": map_id, "base_revision": base_revision, "job_id": job_id}
             self._remember(request_id, payload, result)
             return result
 
     def render_map(self, map_id: str, revision: int | None = None,
                    formats: list[str] | None = None, preview: bool = False,
-                   request_id: str | None = None) -> dict:
+                   request_id: str | None = None, *, render_options: dict | None = None) -> dict:
         payload = {"method": "render_map", "map_id": map_id, "revision": revision,
                    "formats": formats, "preview": preview}
+        if render_options is not None:
+            payload["render_options"] = render_options
         with self._guard, self._db:
             prior = self._existing_request(request_id, payload)
             if prior:
@@ -339,12 +487,18 @@ class Workspace:
             if not row["snapshot"]:
                 raise UmapError("DATA_NOT_READY", "Wait for the map's initial data acquisition")
             spec = self._resolved_spec(row)
+            options = dict(render_options or {})
             if formats is not None:
-                spec["formats"] = formats
+                MapSpec.model_validate({**spec, "formats": formats})
+                options["formats"] = formats
             spec = self._spec(spec).model_dump(mode="json")
             if preview:
-                spec = self._preview(spec)
-            job_id = self._queue(map_id, row["revision"], "preview" if preview else "render", spec)
+                options.setdefault("profile", "preview")
+                if render_options is None:
+                    options["all_pages"] = True
+            is_preview = options.get("profile") == "preview"
+            job_id = self._queue(map_id, row["revision"], "preview" if is_preview else "render", spec,
+                                 render_options=options or None)
             result = {"map_id": map_id, "revision": row["revision"], "job_id": job_id}
             self._remember(request_id, payload, result)
             return result
@@ -361,6 +515,15 @@ class Workspace:
             result["result"] = json.loads(row["result"]) if row["result"] else None
             result["artifacts"] = [json.loads(a[0]) for a in self._db.execute(
                 "SELECT metadata FROM artifacts WHERE job_id=?", (job_id,))]
+            result["progress"] = None
+            try:
+                progress = self._safe(self.root / "jobs" / job_id / "progress.json")
+                if progress.is_file() and progress.stat().st_size <= 8192:
+                    result["progress"] = json.loads(progress.read_text(encoding="utf-8"))
+            except (OSError, ValueError, UmapError):
+                # Telemetry can be replaced while queried. A missing or unsafe
+                # advisory file never changes the authoritative database state.
+                pass
             return result
 
     def cancel_job(self, job_id: str) -> dict:
@@ -472,7 +635,8 @@ class Workspace:
         output = self._safe(directory / "output")
         result_file = self._safe(directory / "result.json")
         request = {"spec": json.loads(job["spec"]), "output_dir": str(output), "refresh": job["kind"] == "refresh",
-                   "result_file": str(result_file)}
+                   "result_file": str(result_file), "render_options": json.loads(job["render_options"] or "null"),
+                   "progress_file": str(self._safe(directory / "progress.json"))}
         if request["spec"]["source"].get("snapshot"):
             request["spec"]["source"]["snapshot"] = str(self._safe(request["spec"]["source"]["snapshot"]))
         started = time.monotonic()

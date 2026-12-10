@@ -54,3 +54,14 @@ def test_checkout_and_lockfile_versions_match():
     assert release.check_release(root, f"v{__version__}") == __version__
     locked = tomllib.loads((root / "uv.lock").read_text("utf-8"))
     assert next(p for p in locked["package"] if p["name"] == "umap-art")["version"] == __version__
+
+
+def test_cli_version_reports_the_running_source(monkeypatch, capsys):
+    from umap_art import __version__, cli
+
+    # An editable checkout can move ahead of its installed distribution metadata.
+    monkeypatch.setattr(cli.importlib.metadata, "version", lambda name: "0.0.0")
+    with pytest.raises(SystemExit) as exit_info:
+        cli.parser().parse_args(["--version"])
+    assert exit_info.value.code == 0
+    assert capsys.readouterr().out.strip() == __version__

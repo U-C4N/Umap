@@ -34,11 +34,20 @@ def inspect_distributions(directory: Path) -> Path:
                 "SpaceGrotesk-Regular.ttf", "SpaceGrotesk-Bold.ttf", "LICENSE_SPACE_GROTESK",
                 "DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "LICENSE_DEJAVU")),
               "umap_art/sources/overture.py", "umap_art/mcp_server.py", "umap_art/cli.py",
+              "umap_art/studio/server.py", "umap_art/studio/static/index.html",
+              *("umap_art/studio/static/fonts/" + name for name in (
+                  "SpaceGrotesk-Regular.ttf", "SpaceGrotesk-Bold.ttf", "LICENSE_SPACE_GROTESK")),
               "umap_art/demo.py", *("umap_art/examples/kadikoy/" + name for name in
                 ("poster.json", "guide.json", "atlas.json", "pocket.json", "field-cards.json",
                  "corner-study.png", "snapshot.json", "DATA-LICENSES.txt"))}
     with zipfile.ZipFile(wheels[0]) as archive:
         names = set(archive.namelist())
+        static = {name for name in names if name.startswith("umap_art/studio/static/")
+                  and not name.endswith("/")}
+        if not any(name.endswith(".js") for name in static) or not any(
+                name.endswith(".css") for name in static):
+            raise RuntimeError("Wheel is missing the Studio JavaScript or CSS")
+        needed.update(static)
         if not needed <= names:
             raise RuntimeError(f"Wheel is missing files: {sorted(needed - names)}")
         metadata_files = [name for name in names if name.endswith(".dist-info/METADATA")]
@@ -93,7 +102,7 @@ def install_and_verify(directory: Path, environment: Path, *, plain=False, from_
                            cwd=repository, check=True, stdout=subprocess.DEVNULL)
             subprocess.run(["uv", "venv", str(environment), "--python", sys.executable], check=True)
             subprocess.run(["uv", "pip", "install", "--python", str(python), "--only-binary",
-                            ":all:", "-r", str(requirements), str(wheel) + "[mcp]"], check=True)
+                            ":all:", "-r", str(requirements), str(wheel) + "[mcp,studio]"], check=True)
         command = [str(python), "-I", str(Path(__file__).resolve()), "--verify", "--work-dir",
                    str(scratch / (environment.name + "-output")), "--result",
                    str((result_path or scratch / "wheel-smoke-result.json").resolve())]
@@ -119,9 +128,17 @@ def _local(host):
     except (ValueError, AttributeError, UnicodeError):
         return False
 
+_checking_guard = True
+def _record_denied():
+    path = os.environ.get("UMAP_TEST_DENIED_LOG")
+    if path and not _checking_guard:
+        with open(path, "a", encoding="utf-8") as log:
+            log.write(str(os.getpid()) + "\\n")
+
 def _wrap_connect(original):
     def guarded(sock, address, *args, **kwargs):
         if sock.family in (socket.AF_INET, socket.AF_INET6) and not _local(address[0]):
+            _record_denied()
             raise RuntimeError("Wheel smoke: external networking disabled")
         return original(sock, address, *args, **kwargs)
     return guarded
@@ -131,6 +148,7 @@ socket.socket.connect_ex = _wrap_connect(socket.socket.connect_ex)
 _original_lookup = socket.getaddrinfo
 def _lookup(host, *args, **kwargs):
     if not _local(host):
+        _record_denied()
         raise RuntimeError("Wheel smoke: external DNS disabled")
     return _original_lookup(host, *args, **kwargs)
 socket.getaddrinfo = _lookup
@@ -142,6 +160,7 @@ with socket.socket() as probe:
         pass
     else:
         raise RuntimeError("External network guard failed")
+_checking_guard = False
 with open(os.environ["UMAP_SMOKE_GUARD_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps({"pid": os.getpid(), "parent_pid": os.getppid(),
                           "argv": sys.argv, "external_probe_blocked": True}) + "\\n")
@@ -162,6 +181,45 @@ def cli_json(work_dir: Path, *args):
     if command.returncode:
         raise RuntimeError(f"Installed CLI failed: {command.stderr}")
     return json.loads(command.stdout)
+
+
+def verify_studio(work_dir, package, *, core_only):
+    """Verify shipped static files and the optional HTTP adapter without a checkout."""
+    static = package.joinpath("studio", "static")
+    assert static.joinpath("index.html").is_file()
+    assert any(item.name.endswith(".js") for item in static.iterdir())
+    assert any(item.name.endswith(".css") for item in static.iterdir())
+    if core_only:
+        assert importlib.util.find_spec("starlette") is None
+        assert importlib.util.find_spec("uvicorn") is None
+        result = subprocess.run([sys.executable, *guarded_arguments(
+            "studio", "--workspace", str(work_dir / "absent-studio"), "--no-browser")],
+            cwd=work_dir, capture_output=True, text=True, encoding="utf-8", timeout=15)
+        assert result.returncode != 0
+        assert "studio" in (result.stdout + result.stderr).lower()
+        return {"installed": False, "static_assets": True}
+    from starlette.testclient import TestClient
+
+    from umap_art.studio.server import create_app
+
+    app = create_app(work_dir / "studio", token="installed-wheel-token", start_worker=False)
+    with TestClient(app, base_url="http://127.0.0.1:8000") as client:
+        home = client.get("/")
+        assert home.status_code == 200 and "html" in home.headers["content-type"]
+        authenticated = client.post("/api/session", headers={
+            "Origin": "http://127.0.0.1:8000", "X-Studio-Token": "installed-wheel-token"})
+        assert authenticated.status_code == 200
+        config = client.get("/api/config")
+        assert config.status_code == 200
+        assert {item["id"] for item in config.json()["presets"]} == {
+            "poster", "guide", "atlas", "pocket", "field-cards"}
+        headers = {"Origin": "http://127.0.0.1:8000", "X-Studio-Token": "installed-wheel-token"}
+        draft = client.post("/api/drafts", json={"spec": {"title": "İstanbul — Çığ"}},
+                            headers=headers)
+        assert draft.status_code in (200, 201)
+        saved = client.get(f"/api/drafts/{draft.json()['draft_id']}")
+        assert saved.json()["spec"]["title"] == "İstanbul — Çığ"
+    return {"installed": True, "static_assets": True, "session_and_draft": True}
 
 
 def verify_installed(work_dir: Path, *, core_only=False) -> dict:
@@ -194,6 +252,7 @@ def verify_installed(work_dir: Path, *, core_only=False) -> dict:
         if name.lower() in {"http_proxy", "https_proxy", "all_proxy"}:
             os.environ.pop(name)
     runpy.run_path(str(guard_path))
+    studio = verify_studio(work_dir, package, core_only=core_only)
     demos = {}
     for preset in ("poster", "guide", "atlas", "pocket", "field-cards"):
         demo = cli_json(work_dir, "demo", "--preset", preset, "--output",
@@ -289,11 +348,11 @@ def verify_installed(work_dir: Path, *, core_only=False) -> dict:
     mcp_result = None if core_only else asyncio.run(stdio())
     return {"passed": True, "python": sys.version, "installed_package": str(installation),
             "version": importlib.metadata.version("umap-art"), "scene_hashes": result.scene_hashes,
-            "dependencies": dependencies, "demos": demos, "mcp": mcp_result,
+            "dependencies": dependencies, "demos": demos, "mcp": mcp_result, "studio": studio,
             "core_only": core_only, "network_guard_log": os.environ["UMAP_SMOKE_GUARD_LOG"],
             "network_guard_processes": [json.loads(line) for line in
                 Path(os.environ["UMAP_SMOKE_GUARD_LOG"]).read_text("utf-8").splitlines()],
-            "checks": ["font_and_license", "offline_presets", "portable_reproduction",
+            "checks": ["font_and_license", "offline_presets", "portable_reproduction", "studio_assets",
                        "offline_poster_svg_png_pdf", "cli_equivalence"] +
                       ([] if core_only else ["mcp_stdio_render_edit_export_artifact"])}
 

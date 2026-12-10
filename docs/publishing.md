@@ -1,4 +1,36 @@
-# Kabul edilmiş v0.2.0 paketini yayımlama
+# Kabul edilmiş Umap paketini yayımlama
+
+Yalnızca taşınabilir Windows ZIP'ini GitHub Releases üzerinden dağıtmak için
+sürüm açıklamasına `<!-- windows-only -->` ekle. Bu işaret PyPI işlerini atlar.
+Python paketini PyPI'de yayımlamak için aşağıdaki kabul sürecini kullan.
+
+0.5.0 Studio adayı da aşağıdaki şema 1 ve iki tarayıcı işi kontrollerini
+kullanır. Manuel kabul kaydını bu sürümün kendi aday dosyalarıyla eşleştirin.
+
+## v0.4.0: kararlı yayın için zorunlu gerçek kabul
+
+0.4.0 yalnız şema 1 kabul eder. Inkscape, üç ayrı kullanıcı ve fiziksel referans
+cihazdaki üç bağımsız performans koşusunun tamamı `passed` olmalıdır; `waived`
+bu sürüm için reddedilir. Aşağıdaki tarihsel şema 2 istisnası v0.2/v0.3 kayıtları
+içindir ve 0.4.0'a taşınmaz. İnsan veya cihaz hazır değilse kararlı yayın bekler.
+
+Son kaynak adayını, sürüm bilgileri `0.4.0` olacak şekilde `main` üzerinde CI'dan
+geçir. Dokuz çekirdek/HTTP işiyle birlikte `Studio browser / ubuntu-24.04` ve
+`Studio browser / windows-2025` işleri aynı canonical çalışmada başarıyla bitmeli.
+Atlanmış veya `continue-on-error` ile başarısız kalmış browser işi kabul edilmez.
+İki browser işi aynı Ubuntu/Python 3.14 wheel'ini kurar.
+
+Bu final-version wheel/sdist dosyalarını yayımlamadan testçilere ver. RC sürüm
+numarası veya yeni prerelease kanalı gerekmez. Gerçek kabul kanıtlarını taslak
+Release'e asset olarak ekle; kaynak commit'i değiştirip başka paket üretme.
+`release-evidence.json` aynı SHA/run/artifact kimliklerini ve paket hash'lerini
+taşır. Üç manuel grup geçtiğinde taslağı yayımla; mevcut publish akışı aynı byte'ları
+terfi ettirir. Kontrol için eski kayda veya farklı pakete ait kanıt kullanılmaz.
+
+Artifact saklama süresi 90 gündür. Süresi dolmuş artifact yeniden terfi edilemez;
+yeni adayın dosya kimliği/hashi ve gerçek kabulünün yeniden eşleştirilmesi gerekir.
+
+## Tarihsel yayın protokolü ve hesap ayarları
 
 Varsayılan şema 1, gerçek Inkscape kabulü, üç kullanıcı pilotu ve referans makinedeki
 üç performans koşusunun tamamını gerektirir. Yayın sorumlusu açıkça izin verirse

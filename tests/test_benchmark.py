@@ -32,8 +32,12 @@ def test_failed_threshold_keeps_report_and_changes_check_exit(tmp_path, monkeypa
 
     monkeypatch.setattr(benchmark, "synthetic_snapshot", lambda _: (
         MapSpec(area={"center": [29.025, 40.985]}), {"fixture_version": "test"}))
+    case = MapSpec(area={"center": [29.025, 40.985]}, places=[{
+        "id": "station", "label": "Station", "coordinates": [29.025, 40.985]}],
+        page={"layout": "poster"})
+    monkeypatch.setattr(benchmark, "fieldwork_cases", lambda *_: (case, case, case, []))
 
-    def failed_measure(name, spec, output_dir, time_target=None):
+    def failed_measure(name, spec, output_dir, time_target=None, **kwargs):
         return {"phase": name, "elapsed_seconds": 40, "peak_rss_bytes": 3 * 1024**3,
                 "targets": {"elapsed_seconds": time_target, "peak_rss_bytes": 2 * 1024**3},
                 "scene_hashes": {"general": name}}
@@ -44,4 +48,9 @@ def test_failed_threshold_keeps_report_and_changes_check_exit(tmp_path, monkeypa
     latest = json.loads((tmp_path / "latest.json").read_text("utf-8"))
     report = json.loads(Path(latest["report"]).read_text("utf-8"))
     assert report["meets_targets"] is False
-    assert len(report["phases"]) == 6
+    assert len(report["phases"]) == 10
+    targets = {phase["phase"]: phase["targets"]["elapsed_seconds"] for phase in report["phases"]}
+    assert targets["pocket_two_sided_export"] == 60
+    assert targets["single_4k_field_card_export"] == 30
+    assert targets["twelve_4k_field_cards_export"] == 240
+    assert targets["warm_active_field_card_preview"] == 5

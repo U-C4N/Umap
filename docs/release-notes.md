@@ -1,3 +1,60 @@
+# 0.5.0 — Umap Studio for Windows
+
+The portable Windows x64 ZIP is available on the [GitHub release page](https://github.com/U-C4N/Umap/releases/tag/v0.5.0).
+
+Studio can start an independent project with the geographic data from a saved
+region. Select a region in the new-project wizard to use its center and scale,
+choose a layout, and export offline. Source dates and bounds are shown before
+creation. Earlier v1 projects enter the region list after import.
+
+Studio opens in English and offers 13 interface languages. Switching the
+interface preserves the current draft and the map's printed label language.
+All language files are included in the application for offline use.
+
+# 0.4.0 — local Studio candidate
+
+- Portable Windows 10/11 x64 application: extract the whole application ZIP and
+  open `UmapStudio.exe` (`dist\UmapStudio\UmapStudio.exe` in a built checkout).
+  Bundled Python, native libraries, browser assets and fonts require no user
+  Python installation, terminal activation or Node runtime. Keep `_internal`
+  beside the EXE. Header quit stops the owned server; projects stay in user data.
+- Optional `studio` extra and local browser editor; packaged JavaScript/CSS/fonts,
+  with no Node runtime or build step for installation.
+- Five existing output presets, map anchors and camera bearing controls, CSV/photo
+  imports, themes and page settings through the shared rendering service.
+- Persistent incomplete drafts and explicit Apply; one saved revision per apply,
+  conflict handling, cancellation and active-page previews.
+- Open portable ZIPs or selected project folders; export the selected saved
+  revision at full quality with its pinned data and reference photos.
+- Preserve the recipe/draft and a retry action after failed initial acquisition;
+  failed refresh retains the earlier saved snapshot and outputs. The built-in
+  Overpass profile has one bounded trusted replica for transport failures and
+  HTTP 502/503/504; custom endpoints do not switch to public replicas.
+- Reproducible Windows build script with pinned PyInstaller 6.22.3 and hooks
+  2026.9, frozen-worker self-test and a bundled file-hash manifest. Automated
+  checks cover five offline presets, the pocket reverse and full 4K/vector/ZIP
+  output with Python removed from PATH.
+- Required offline browser jobs on Ubuntu and Windows, expanded A5/4K fieldwork
+  benchmarks, and strict schema-1 manual evidence for stable 0.4.0.
+
+Stable publication is pending actual SVG editing acceptance, the three-user pilot
+and physical reference-device benchmarks. None of those checks is claimed passed
+by implementing the feature or running local automated tests. The final-version
+candidate wheel/sdist are tested unpublished and promoted without rebuilding.
+See the [Studio guide](studio.md) and [acceptance protocol](release-acceptance.md).
+
+Live-service observation on 7 November 2026: the original primary Overpass job
+returned HTTP 502, and later primary/replica requests timed out before HTTP
+headers. A subsequent retry from the frozen Windows application's original
+Kadıköy project successfully completed the normal live acquisition/worker/render
+pipeline in **172.7 seconds**, advancing **revision 1 → 2** with **2,874 features**
+and no diagnostics. That job used the primary Overpass endpoint (OSM timestamp
+`2026-11-07T13:27:21Z`) plus Overture `2026-10-21.0` with ocean data enabled;
+the separately prepared manual recovery ZIP was not used. The development receipt
+is `.cache/desktop-live-retry.json`. This live result and the offline checks do not
+replace manual release acceptance. [Download/recovery details](studio.md#online-downloads-and-recovery)
+describe the transient failures, successful retry and exact failover scope.
+
 # 0.3.0 — pocket guides and repeat photography
 
 - Import up to twelve places from UTF-8 CSV, with row-specific validation.
@@ -15,7 +72,7 @@ On 2 November 2026 the release owner chose to publish v0.3.0 without waiting for
 manual acceptance results. The Inkscape edit/save/reopen check, three-user pilot
 and physical 4-core, 16 GB benchmark checks are recorded as `waived`.
 
-See the [side-by-side version comparison and examples](../README.md#what-changed-from-v020-to-v030).
+See the [earlier version comparison and examples](../README.md#earlier-changes-v020-to-v030).
 
 # 0.2.0 — personal map posters
 

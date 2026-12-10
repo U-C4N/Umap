@@ -15,7 +15,7 @@ concurrency:
 jobs:
   validate-release:
     name: Verify and promote the accepted candidate distributions
-    if: github.repository == 'U-C4N/Umap'
+    if: github.repository == 'U-C4N/Umap' && !contains(github.event.release.body, '<!-- windows-only -->')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

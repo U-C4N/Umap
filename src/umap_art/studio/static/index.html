@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <meta name="theme-color" content="#12685e">
+    <title>Umap Studio</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%2312685e'/%3E%3Cpath d='M11 11v12q0 8 9 8t9-8V11' fill='none' stroke='%23fff' stroke-width='4'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="/static/style.css">
+    <script type="module" src="/static/app.js"></script>
+  </head>
+  <body>
+    <div id="app"><main class="loading-screen"><span class="brand-symbol">u.</span><p>Opening Studio…</p></main></div>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <input id="zip-picker" type="file" accept=".zip" hidden>
+    <input id="folder-picker" type="file" webkitdirectory multiple hidden>
+    <input id="recipe-picker" type="file" accept=".json,.png,.jpg,.jpeg" multiple hidden>
+    <input id="csv-picker" type="file" accept=".csv" hidden>
+    <input id="csv-photos-picker" type="file" accept="image/jpeg,image/png" multiple hidden>
+    <noscript>Enable JavaScript to use Umap Studio.</noscript>
+  </body>
+</html>

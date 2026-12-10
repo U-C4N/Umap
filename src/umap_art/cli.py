@@ -11,6 +11,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from . import __version__
 from .errors import UmapError
 from .models import MapSpec, validate_spec
 
@@ -24,7 +25,7 @@ def parser():
     from .styles import THEMES
 
     root = argparse.ArgumentParser(prog="umap-art", description="Keyless, editable map artwork")
-    root.add_argument("--version", action="version", version=importlib.metadata.version("umap-art"))
+    root.add_argument("--version", action="version", version=__version__)
     commands = root.add_subparsers(dest="command", required=True)
     for name in ("render", "refresh"):
         p = commands.add_parser(
@@ -54,6 +55,13 @@ def parser():
     p.add_argument("--json", action="store_true")
     p = commands.add_parser("mcp", help="Start the optional local MCP server")
     p.add_argument("--workspace", type=Path, required=True)
+    p.add_argument("--photon-url")
+    p.add_argument("--overpass-url")
+    p.add_argument("--overture-catalog-url")
+    p = commands.add_parser("studio", help="Open the optional local visual map editor")
+    p.add_argument("--workspace", type=Path)
+    p.add_argument("--port", type=int, default=0, help="Local port; zero chooses a free port")
+    p.add_argument("--no-browser", action="store_true", help="Print the local URL without opening a browser")
     p.add_argument("--photon-url")
     p.add_argument("--overpass-url")
     p.add_argument("--overture-catalog-url")
@@ -141,6 +149,20 @@ def main(argv=None) -> int:
                 }
             )
             return 0 if all(c["ok"] for c in checks.values()) else 1
+        elif args.command == "studio":
+            if any(importlib.util.find_spec(name) is None for name in ("starlette", "uvicorn")):
+                raise UmapError(
+                    "STUDIO_NOT_INSTALLED",
+                    'From the source checkout, run python -m pip install ".[studio]". '
+                    'If you have the matching wheel, run python -m pip install '
+                    f'"./umap_art-{__version__}-py3-none-any.whl[studio]" from its directory.',
+                )
+            from .studio.server import run_studio
+
+            urls = {name: getattr(args, name) for name in (
+                "photon_url", "overpass_url", "overture_catalog_url") if getattr(args, name)}
+            run_studio(args.workspace, port=args.port, open_browser=not args.no_browser,
+                       provider_urls=urls or None)
         elif args.command == "mcp":
             if importlib.util.find_spec("mcp") is None:
                 raise UmapError(

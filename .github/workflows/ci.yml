@@ -36,7 +36,7 @@ jobs:
       - name: Install uv and Python
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
-          version: "0.12.16"
+          version: "0.13.7"
           python-version: ${{ matrix.python }}
           enable-cache: true
       - name: Install locked development environment
@@ -46,7 +46,7 @@ jobs:
       - name: Prepare test scratch directory
         run: uv run --frozen --all-extras python -c "from pathlib import Path; Path('.cache').mkdir(exist_ok=True)"
       - name: Run tests without public-service requests
-        run: uv run --frozen --all-extras pytest -m "not live" --basetemp .cache/pytest-ci --junitxml .cache/test-results.xml
+        run: uv run --frozen --all-extras pytest -m "not live and not browser" --basetemp .cache/pytest-ci --junitxml .cache/test-results.xml
       - name: Build wheel and source distribution
         run: uv build --no-sources
       - name: Install binary dependencies and smoke test built wheel
@@ -69,6 +69,62 @@ jobs:
             .cache/wheel-smoke-result.json
             .cache/core-wheel-smoke-result.json
             .cache/sdist-wheel-smoke-result.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 90
+
+  studio-browser:
+    name: Studio browser / ${{ matrix.os }}
+    needs: test-and-package
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    env:
+      PYTHONUTF8: "1"
+      MPLBACKEND: Agg
+    steps:
+      - name: Check out browser acceptance tests
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install locked Python 3.14 browser test environment
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.13.7"
+          python-version: "3.14"
+          enable-cache: true
+      - name: Install Studio and browser test dependencies
+        run: uv sync --frozen --all-extras --dev --group browser
+      - name: Download the canonical wheel used by both browser jobs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: umap-ubuntu-24.04-py3.14
+          path: .cache/canonical
+      - name: Install the canonical wheel instead of the editable checkout
+        run: uv run --no-sync python -c "import pathlib,subprocess,sys; wheels=list(pathlib.Path('.cache/canonical/dist').glob('*.whl')); assert len(wheels)==1; subprocess.run(['uv','pip','install','--python',sys.executable,'--no-deps','--reinstall',str(wheels[0])],check=True)"
+      - name: Install matching Chromium and Linux system dependencies
+        if: runner.os == 'Linux'
+        run: uv run --no-sync python -m playwright install --with-deps chromium
+      - name: Install matching Chromium on Windows
+        if: runner.os == 'Windows'
+        run: uv run --no-sync python -m playwright install chromium
+      - name: Run complete offline Studio browser acceptance
+        if: runner.os == 'Linux'
+        run: uv run --no-sync pytest -o addopts= -m browser tests/browser --junitxml .cache/browser-results.xml
+      - name: Run offline Studio browser smoke acceptance
+        if: runner.os == 'Windows'
+        run: uv run --no-sync pytest -o addopts= -m browser tests/browser -k smoke --junitxml .cache/browser-results.xml
+      - name: Preserve browser evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: studio-browser-${{ matrix.os }}
+          path: |
+            .cache/browser-results.xml
+            .cache/browser-evidence/
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 90

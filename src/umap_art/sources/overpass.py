@@ -4,18 +4,31 @@ from __future__ import annotations
 import math
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from urllib.parse import urlparse
 
 import osmium
 from shapely import from_wkb
 from shapely.geometry import mapping
 
 from ..errors import UmapError
-from ..models import Dataset, Feature, MapSpec
+from ..models import Dataset, Diagnostic, Feature, MapSpec, SourceSpec
 from .common import Budget, new_client, provider_lock, request_bytes, store_raw, utc_now
 
 GREEN_LANDUSE = {"forest", "grass", "meadow", "recreation_ground", "village_green", "allotments", "cemetery", "orchard", "vineyard"}
 GREEN_NATURAL = {"wood", "scrub", "heath", "grassland"}
 GREEN_LEISURE = {"park", "garden", "golf_course", "nature_reserve", "recreation_ground"}
+
+# Both operators publish global OSM coverage. Only the configured built-in
+# profile can fail over; a custom server is an explicit user's source choice.
+# https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances
+# https://overpass.private.coffee/
+DEFAULT_ENDPOINT = SourceSpec().overpass_url
+DEFAULT_REPLICAS = (DEFAULT_ENDPOINT, "https://overpass.private.coffee/api/interpreter")
+
+
+def _may_fail_over(exc: UmapError) -> bool:
+    return exc.code == "source_unavailable" and (
+        exc.details.get("status") is None or exc.details["status"] in {502, 503, 504})
 
 
 def area_layer(tags: dict) -> str | None:
@@ -160,12 +173,54 @@ def parse_osm(path: Path, bbox: tuple, *, max_features: int = 200_000,
 
 def fetch_overpass(spec: MapSpec, bbox: tuple, root: Path, budget: Budget) -> Dataset:
     with provider_lock(root, "overpass", budget):
-        query = make_query(bbox, timeout=int(min(90, budget.remaining())))
+        requested = spec.source.overpass_url
+        endpoints = DEFAULT_REPLICAS if requested == DEFAULT_ENDPOINT else (requested,)
+        attempts = []
         with new_client() as client:
-            raw, _ = request_bytes(client, "POST", spec.source.overpass_url, budget,
-                                   data={"data": query}, max_bytes=spec.limits.max_response_bytes)
+            for index, endpoint in enumerate(endpoints):
+                # Reserve an attempt for the replica, and one acquisition share
+                # for ocean data when requested. Each HTTP read permits the
+                # declared Overpass execution timeout plus five seconds.
+                if len(endpoints) == 1:
+                    timeout = max(1, int(min(90, budget.remaining())))
+                else:
+                    shares = len(endpoints)-index + int(spec.source.include_ocean)
+                    window = min(95, budget.remaining()/shares)
+                    timeout = max(1, int(window)-5)
+                query = make_query(bbox, timeout=timeout)
+                try:
+                    raw, _ = request_bytes(
+                        client, "POST", endpoint, budget, data={"data": query},
+                        max_bytes=spec.limits.max_response_bytes,
+                        retries=0 if len(endpoints) > 1 else 2, read_timeout=timeout+5,
+                    )
+                    # A dispatcher with its database socket down can return an
+                    # OSM3S HTML error page with HTTP 200 instead of HTTP 503.
+                    header = raw[:4096].lower()
+                    if (b"<html" in header and b"<title>osm3s response</title>" in header
+                            and b"runtime error:" in header and b"osm_base unix_socket" in header):
+                        raise UmapError("source_unavailable", "Overpass database is unavailable",
+                                        {"url": endpoint})
+                    break
+                except UmapError as exc:
+                    attempts.append({"endpoint": endpoint, "code": exc.code,
+                                     **({"status": exc.details["status"]}
+                                        if "status" in exc.details else {})})
+                    if not _may_fail_over(exc) or index == len(endpoints)-1:
+                        raise UmapError(exc.code, exc.message, exc.details | {
+                            "requested_endpoint": requested, "attempts": attempts,
+                        }) from exc
+                    budget.remaining()
         saved = store_raw(root, raw, ".osm")
+        # Never substitute another replica after receiving invalid, incomplete or
+        # oversized data. All successful bytes pass the existing assembly checks.
         dataset = parse_osm(Path(saved["path"]), bbox, max_features=spec.limits.max_features, budget=budget)
-        dataset.sources[0].update(endpoint=spec.source.overpass_url, accessed_at=utc_now(),
+        dataset.sources[0].update(endpoint=endpoint, requested_endpoint=requested, accessed_at=utc_now(),
                                   query=query, raw_files=[saved])
+        if endpoint != requested:
+            dataset.sources[0]["failed_attempts"] = attempts
+            dataset.diagnostics.append(Diagnostic(
+                code="OVERPASS_FAILOVER", severity="info",
+                message=f"Primary Overpass unavailable; live OSM data acquired from {urlparse(endpoint).hostname}",
+            ))
         return dataset

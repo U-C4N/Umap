@@ -10,6 +10,9 @@ phase changes only road colour and must produce a new preview without networking
 Two additional phases measure a new poster frame with twelve places (including
 geometry preparation, reported without a warm-preview time target), then an
 accent/order edit on that poster with the existing five-second preview target.
+Four Studio phases add a two-sided A5 pocket guide (60 s), one A5 photo card
+(30 s), twelve 4K photo cards (240 s), and a warm active-card preview (5 s).
+These are acceptance targets, not previously measured performance claims.
 
 Peak RSS samples this process and its children every 20 ms; this is a sampled
 high-water mark, not a guarantee that every instantaneous memory peak is captured.
@@ -32,6 +35,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import psutil
+from PIL import Image, ImageDraw
 from pyproj import Transformer
 from shapely.geometry import LineString, box, mapping
 from shapely.ops import transform
@@ -39,7 +43,7 @@ from shapely.ops import transform
 from umap_art import MapSpec, render
 from umap_art.geometry import compute_extent
 from umap_art.models import Dataset, Feature
-from umap_art.storage import atomic_json, digest
+from umap_art.storage import atomic_json, digest, file_hash
 
 
 def synthetic_snapshot(run_dir: Path) -> tuple[MapSpec, dict]:
@@ -92,7 +96,54 @@ def synthetic_snapshot(run_dir: Path) -> tuple[MapSpec, dict]:
                   "bbox": extent.bbox, "snapshot_path": str(path.resolve())}
 
 
-def measure(name, spec, output_dir, time_target=None):
+def fieldwork_cases(spec, run_dir):
+    """Fixed A5 cases and twelve distinct, deterministic reference photographs."""
+    raw = spec.model_dump(mode="json")
+    raw["page"].update(size="A5", orientation="portrait", layout="field_cards", dpi=300,
+                       png_resolution="4k")
+    raw.update(formats=["png", "svg", "pdf"], bundle=True,
+               title="Fieldwork benchmark", subtitle="", places=[])
+    # Compute the real card frame before positioning the twelve camera stations.
+    from umap_art.models import PageSpec
+    frame_spec = spec.model_copy(deep=True)
+    frame_spec.page = PageSpec.model_validate(raw["page"])
+    extent = compute_extent(frame_spec)
+    west, south, east, north = extent.bounds
+    inverse = Transformer.from_crs(extent.crs, "EPSG:4326", always_xy=True)
+    directory = run_dir / "reference-photos"
+    directory.mkdir()
+    photos = []
+    for i in range(12):
+        photo = directory / f"station-{i:02}.png"
+        with Image.new("RGB", (1600, 1000), (20+i*13, 50+i*9, 80+i*7)) as image:
+            draw = ImageDraw.Draw(image)
+            for column in range(16):
+                x = column*100
+                draw.rectangle((x, 100+(i % 4)*40, x+60, 800),
+                               fill=(90+column*8, 110+i*7, 150+column*5))
+            image.save(photo, format="PNG")
+        photos.append({"path": str(photo), "sha256": file_hash(photo),
+                       "width": 1600, "height": 1000, "size_bytes": photo.stat().st_size})
+        raw["places"].append({
+            "id": f"station-{i:02}", "label": f"Station {i+1:02}",
+            "coordinates": inverse.transform(west+(east-west)*(0.35+0.15*(i % 3)),
+                                               south+(north-south)*(0.3+0.12*(i//3))),
+            "bearing": i*30, "reference_photo": str(photo), "note": f"Frame {i+1:02}",
+        })
+    cards = MapSpec.model_validate(raw)
+    single = cards.model_copy(deep=True)
+    single.places = single.places[:1]
+    pocket = cards.model_copy(deep=True)
+    pocket.page.layout = "pocket"
+    pocket.title = "Pocket benchmark"
+    for place in pocket.places:
+        place.reference_photo = None
+        place.bearing = None
+        place.note = ""
+    return pocket, single, cards, photos
+
+
+def measure(name, spec, output_dir, time_target=None, *, render_options=None):
     process = psutil.Process()
     stopped = threading.Event()
     peak = process.memory_info().rss
@@ -120,7 +171,12 @@ def measure(name, spec, output_dir, time_target=None):
               patch("socket.socket.connect", side_effect=RuntimeError("Benchmark networking disabled")),
               patch("socket.socket.connect_ex", side_effect=RuntimeError("Benchmark networking disabled")),
               patch("socket.getaddrinfo", side_effect=RuntimeError("Benchmark networking disabled"))):
-            result = render(spec, output_dir=output_dir)
+            if render_options is None:
+                result = render(spec, output_dir=output_dir)
+            else:
+                from umap_art.service import render as render_internal
+                result = render_internal(spec, output_dir=output_dir,
+                                         render_options=render_options)
         elapsed = time.perf_counter()-started
     finally:
         stopped.set()
@@ -128,7 +184,12 @@ def measure(name, spec, output_dir, time_target=None):
     record = {
         "phase": name, "elapsed_seconds": elapsed, "peak_rss_bytes": peak,
         "baseline_rss_bytes": baseline, "sample_interval_seconds": 0.02,
-        "formats": spec.formats, "dpi": spec.page.dpi,
+        "formats": ["png"] if render_options and render_options["profile"] == "preview"
+                   else spec.formats,
+        "dpi": 72 if render_options and render_options["profile"] == "preview" else spec.page.dpi,
+        "canonical_formats": spec.formats, "canonical_dpi": spec.page.dpi,
+        "layout": spec.page.layout, "place_count": len(spec.places),
+        "render_options": render_options,
         "scene_hashes": result.scene_hashes, "manifest": result.manifest_path,
         "artifacts": [{"path": a.path, "bytes": a.size_bytes, "mime_type": a.mime_type}
                       for a in result.artifacts],
@@ -191,19 +252,31 @@ def main(argv=None) -> int:
         poster.style.accent = "#FFE09A"
         poster.places.reverse()
         records.append(measure("poster_places_edit_preview", poster, run_dir / "places-preview", 5))
+        pocket, single, cards, photos = fieldwork_cases(spec, run_dir)
+        records.append(measure("pocket_two_sided_export", pocket, run_dir / "pocket", 60))
+        records.append(measure("single_4k_field_card_export", single, run_dir / "one-card", 30))
+        records.append(measure("twelve_4k_field_cards_export", cards, run_dir / "twelve-cards", 240))
+        records.append(measure("warm_active_field_card_preview", cards,
+                               run_dir / "active-card-preview", 5,
+                               render_options={"profile": "preview",
+                                               "page_id": f"field-card:{cards.places[0].id}"}))
         report = {
             "schema_version": "1", "created_at": datetime.now(timezone.utc).isoformat(),
             "network": "disabled; synthetic pinned snapshot", "fixture": fixture,
+            "fieldwork_fixture": {"version": "1", "photos": photos,
+                                   "photo_content_hash": digest([p["sha256"] for p in photos]),
+                                   "page": cards.page.model_dump(mode="json"),
+                                   "station_count": len(cards.places)},
             "machine": {"os": platform.platform(), "architecture": platform.machine(),
                         "processor": platform.processor(), "python": platform.python_version(),
                         "physical_cores": psutil.cpu_count(logical=False),
                         "logical_cores": psutil.cpu_count(logical=True),
                         "total_memory_bytes": psutil.virtual_memory().total},
             "versions": {name: importlib.metadata.version(name) for name in
-                         ["umap-art", "shapely", "pyproj", "matplotlib", "psutil"]},
+                         ["umap-art", "shapely", "pyproj", "matplotlib", "psutil", "Pillow"]},
             "method": __doc__, "phases": records,
             "style_change_changes_scene_hash": records[3]["scene_hashes"] != records[1]["scene_hashes"],
-            "places_edit_changes_scene_hash": records[-1]["scene_hashes"] != records[-2]["scene_hashes"],
+            "places_edit_changes_scene_hash": records[5]["scene_hashes"] != records[4]["scene_hashes"],
             "meets_targets": meets_targets(records),
         }
         report_path = run_dir / "benchmark.json"

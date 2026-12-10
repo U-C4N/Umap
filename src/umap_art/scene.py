@@ -221,14 +221,14 @@ def _contrast_ink(color):
     return "#000000" if luminance > 0.179 else "#FFFFFF"
 
 
-def place_anchors(prepared, spec):
+def place_anchors(prepared, spec, *, places=None):
     from pyproj import Transformer
 
     project = Transformer.from_crs("EPSG:4326", prepared.crs, always_xy=True)
     xmin, ymin, xmax, ymax = prepared.bounds
     mx, my, mw, mh = (v * PT_PER_MM for v in spec.page.frame_mm)
     anchors = {}
-    for place in spec.places:
+    for place in spec.places if places is None else places:
         px, py = project.transform(*place.coordinates)
         if not (xmin <= px <= xmax and ymin <= py <= ymax):
             raise UmapError("PLACE_OUTSIDE_MAP", "Place lies outside the map frame",
@@ -265,6 +265,13 @@ def _marker_positions(anchors, frame, radius):
     return positions
 
 
+def place_marker_positions(prepared, spec):
+    """Return the true anchors and displayed number centres used in the scene."""
+    anchors = place_anchors(prepared, spec)
+    frame = tuple(value * PT_PER_MM for value in spec.page.frame_mm)
+    return anchors, _marker_positions(anchors, frame, 2.5*PT_PER_MM)
+
+
 def _poster_content(prepared, spec, layout, ink, accent, diagnostics):
     """Fixed bands, editable numbered markers, and an optional place directory."""
     tx, ty, tw, th = (v * PT_PER_MM for v in layout.title_band_mm)
@@ -289,9 +296,8 @@ def _poster_content(prepared, spec, layout, ink, accent, diagnostics):
 
     radius = 2.5*PT_PER_MM
     markers, leaders, directory = [], [], []
-    anchors = place_anchors(prepared, spec)
+    anchors, positions = place_marker_positions(prepared, spec)
     mx, my, mw, mh = (v * PT_PER_MM for v in layout.frame_mm)
-    positions = _marker_positions(anchors, (mx, my, mw, mh), radius)
     for index, place in enumerate(spec.places):
         x, y = positions[place.id]
         anchor = anchors[place.id]
@@ -377,7 +383,7 @@ def _sheet_identity(spec, view, frame, ink, accent):
         SceneText("sheet-number", folio, x+width, baseline, 7, ink, "right", bold=True)]
 
 
-def compile_scene(prepared: Any, spec: MapSpec, view: str) -> Scene:
+def compile_scene(prepared: Any, spec: MapSpec, view: str, *, page_only=False) -> Scene:
     """Compile prepared metric geometry into a fully laid out page."""
     if view not in VIEW_LAYERS:
         raise UmapError("INVALID_VIEW", f"Unknown view: {view}")
@@ -403,6 +409,9 @@ def compile_scene(prepared: Any, spec: MapSpec, view: str) -> Scene:
                                        ScenePaint(fill=background)),)),
               SceneGroup("map-background", (_rect("map-background-fill", x, y, fw, fh,
                                                  ScenePaint(fill=background)),))]
+    if page_only:
+        return Scene(view, w, h, (x, y, fw, fh), (groups[0],), (),
+                     float(prepared.scale_denominator), prepared.crs)
     diagnostics = list(prepared.diagnostics)
     present = {}
     for layer in spec.style.order:

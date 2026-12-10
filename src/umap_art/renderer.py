@@ -191,14 +191,24 @@ def render_scene(scene: Scene, spec: MapSpec, output_dir: Path) -> list[Artifact
     return artifacts
 
 
-def render_print_pages(pages, spec, output_dir, name):
+def render_print_pages(pages, spec, output_dir, name, *, progress_callback=None):
     """Deliver individual image sides and one ordered vector PDF inside service staging."""
     artifacts = []
     images = [fmt for fmt in spec.formats if fmt != "pdf"]
+    total = len(pages) * (bool(images) + ("pdf" in spec.formats))
+    current = 0
+
+    def progress():
+        nonlocal current
+        current += 1
+        if progress_callback is not None:
+            progress_callback({"stage": "rendering", "current": current, "total": total})
+
     if images:
         image_spec = spec.model_copy(update={"formats": images})
         for page in pages:
             artifacts.extend(render_scene(page, image_spec, output_dir))
+            progress()
     if "pdf" in spec.formats:
         target = output_dir / f"{name}.pdf"
         date = datetime(2000, 1, 1, tzinfo=timezone.utc)
@@ -210,6 +220,7 @@ def render_print_pages(pages, spec, output_dir, name):
                 fig = _figure(page, asset_dir=output_dir, dpi=spec.page.dpi)
                 try:
                     pdf.savefig(fig, dpi=spec.page.dpi, facecolor="white")
+                    progress()
                 finally:
                     fig.clear()
         artifacts.append(Artifact(path=str(target), mime_type="application/pdf", view=name,

@@ -5,17 +5,92 @@
 Create maps for spatial studies, presentations and personal neighborhood guides
 from open data. Start with a bundled real-world example, then choose a theme,
 add your own places, and export **PNG, editable SVG and vector PDF** at a
-real-world scale — through Python, the CLI or a local MCP server.
+real-world scale — through the local Studio, Python, the CLI or a local MCP server.
 
 [![Python 3.12–3.14](https://img.shields.io/badge/Python-3.12%E2%80%933.14-3776AB?logo=python&logoColor=white)](pyproject.toml)
-[![Source version 0.3.0](https://img.shields.io/badge/source-v0.3.0-2563EB)](docs/release-notes.md)
+[![Umap Studio 0.5.0](https://img.shields.io/badge/Windows_Studio-v0.5.0-2563EB)](https://github.com/U-C4N/Umap/releases/tag/v0.5.0)
 [![License: MIT](https://img.shields.io/badge/code-MIT-16A34A)](LICENSE)
 
-[Quick start](#quick-start) · [Python](#create-a-poster-in-python) ·
+[Studio](#local-studio) · [Quick start](#quick-start) · [Python](#create-a-poster-in-python) ·
 [MCP](#connect-your-mcp-client) · [Documentation](#documentation) ·
 [Türkçe başlangıç](docs/hizli-baslangic.md)
 
-## What changed from v0.2.0 to v0.3.0?
+Umap Studio for Windows is available as **v0.5.0**. The published Python
+package is **0.3.0**. Run `umap-art --version` in your Python environment or read
+the version at the bottom of Studio's home screen. [PyPI release](https://pypi.org/project/umap-art/0.3.0/)
+
+## What changed from v0.3.0 to v0.4.0?
+
+| Task | v0.3.0 | v0.4.0 candidate |
+|---|---|---|
+| Design a map | Edit a recipe or use an MCP client | Portable Windows Studio, or the optional Python browser interface, using the same renderer |
+| Place a camera or numbered point | Enter coordinates and bearing | Click/drag the true map anchor, or use keyboard coordinate and bearing fields |
+| Keep unfinished work | Maintain recipe files manually | Incomplete drafts save automatically; **Apply** creates one saved revision |
+| Inspect a page | Render the requested output | Preview the active page at 72 DPI; navigate atlas, pocket sides and individual cards |
+| Continue a project | Extract a ZIP and run the CLI | Open a project ZIP or a selected folder; export the saved revision as PNG/SVG/PDF and a portable ZIP |
+
+The source now targets **0.5.0**. In Studio, start a project, choose **Saved
+region** under **Map data**, and select data from an earlier project. Pick a
+layout and a title to create a new map offline. PyPI promotion requires SVG editing,
+three-user pilot and physical reference-device acceptance. See the [validation record](docs/validation.md).
+
+## Local Studio
+
+On **Windows 10/11 x64**, use the portable application:
+
+1. Download and extract the entire [Windows ZIP](https://github.com/U-C4N/Umap/releases/download/v0.5.0/UmapStudio-0.5.0-windows-x64.zip).
+2. Open its `UmapStudio` folder and double-click **`UmapStudio.exe`**. In a built
+   checkout following the steps below, it is at **`dist\v0.5.0\UmapStudio\UmapStudio.exe`**.
+3. Studio opens in your default browser. No Python installation, terminal
+   activation or Node installation is needed.
+
+Keep `_internal` and the other delivered files beside the EXE; move the whole
+application folder together. Projects and drafts are stored in your Windows
+user-data directory, outside the application folder. Replacing the app preserves
+them. Use **⏻ Quit Studio** in the header to stop the local server; closing only
+the browser tab leaves it running. Double-clicking the EXE again reopens it.
+
+For Python users on the supported platforms, the optional extra remains an
+alternative. From the repository root, using Python 3.12–3.14:
+
+```sh
+python -m pip install ".[studio]"
+umap-art studio --workspace ./studio-workspace
+```
+
+For a candidate wheel, install that file with its extra:
+`python -m pip install "./umap_art-0.5.0-py3-none-any.whl[studio]"`.
+The browser opens a local session. Start from one of five bundled examples, change
+the title/theme/places, then press **Apply**. Raw drafts are saved without changing
+the map's revision. Export uses the saved revision and full output settings.
+
+Studio runs on `127.0.0.1` and ships its JavaScript, CSS and fonts; an account and
+an API key are unnecessary. Saved projects and the bundled examples work offline.
+Downloading a new map area requires public map services. If acquisition fails,
+Studio preserves the recipe and draft, reports that map data is missing and offers
+**Retry map data download**. A failed refresh preserves the earlier saved data.
+The built-in Overpass profile has one bounded trusted replica; custom endpoints
+do not switch to public replicas. See [download behavior and current live-service
+evidence](docs/studio.md#online-downloads-and-recovery).
+
+**Live check, 7 November 2026:** the original Kadıköy job first received Overpass
+HTTP 502; subsequent primary/replica attempts timed out. A later **Retry map data
+download** from the frozen Windows app completed normal acquisition and rendering
+in **172.7 seconds**, moving that project from revision 1 to 2 with **2,874
+features** and no diagnostics. It used the primary Overpass endpoint (OSM timestamp
+`2026-11-07T13:27:21Z`) and Overture `2026-10-21.0`, with ocean data enabled.
+This successful retry was independent of the separately prepared manual recovery
+ZIP. The development receipt is `.cache/desktop-live-retry.json`; this live result
+does not complete the manual release acceptance requirements.
+
+With the Python CLI, use `--no-browser` to open the printed session URL yourself,
+and `--port 0` for an available port. Studio and MCP each need their own active
+workspace owner.
+Studio opens in English and supports 13 interface languages, including Japanese, Korean and Simplified Chinese. The editor has a separate English or Turkish setting for printed map labels.
+
+See the [Studio guide](docs/studio.md) and [Türkçe başlangıç](docs/hizli-baslangic.md).
+
+## Earlier changes: v0.2.0 to v0.3.0
 
 | Task | v0.2.0 | v0.3.0 |
 |---|---|---|
@@ -89,10 +164,11 @@ model API; an MCP client supplies its own assistant.
 
 ## Quick start
 
-Use Python **3.12–3.14** to install the v0.3.0 release.
+For Windows Studio, follow the [portable application steps](#local-studio).
+For the Python/CLI workflow, use Python **3.12–3.14**. From this source checkout:
 
 ```sh
-python -m pip install "umap-art==0.3.0"
+python -m pip install .
 umap-art doctor
 umap-art demo
 ```
@@ -251,7 +327,7 @@ For SVG text editing, install the delivered Space Grotesk faces and DejaVu Sans 
 Install the optional MCP adapter, then start a local workspace:
 
 ```sh
-python -m pip install "umap-art[mcp]==0.3.0"
+python -m pip install ".[mcp]"
 umap-art mcp --workspace ./map-workspace
 ```
 
@@ -295,8 +371,9 @@ See the [MCP contract](docs/mcp.md) for tool arguments, previews and artifact ac
 
 - A3/A4/A5 pages, portrait or landscape, fixed centre/scale or bbox fitting, up to
   **25 km²**. Choosing a place name does not select its entire administrative area.
-- PNG at 72–600 DPI, editable SVG and RGB vector PDF. CMYK/PDF-X, routing, GPX,
-  3D, a web editor and remote MCP are outside this release.
+- PNG at 72–600 DPI, editable SVG and RGB vector PDF. Studio runs locally in
+  your browser. CMYK/PDF-X, routing, GPX, 3D, hosted editing and remote MCP are
+  outside this release.
 - Out-of-frame points and overflowing text produce explicit errors. Crowded
   numbers get leader lines. Isolated markers clipped at the frame edge produce a warning.
 - Source dates can differ, and successful downloads do not establish geographic
@@ -309,11 +386,10 @@ serialized; MCP uses isolated render workers. See the [architecture](docs/archit
 
 ## Development and verification
 
-To install the source checkout, including the optional MCP adapter:
+From the root of this source checkout, install the optional MCP adapter and run
+the bundled demo:
 
 ```sh
-git clone https://github.com/U-C4N/Umap.git
-cd Umap
 python -m pip install ".[mcp]"
 umap-art demo
 ```
@@ -325,12 +401,45 @@ the repository:
 
 ```sh
 uv sync --frozen --all-extras --dev
-uv run pytest -m "not live"
+uv run pytest -m "not live and not browser"
 uv run ruff check src tests scripts
 uv run python scripts/benchmark.py
 uv run python scripts/poster_gallery.py
 uv run python scripts/release_showcase.py --output outputs/release-showcase
 ```
+
+Studio browser acceptance uses a separate development group:
+
+```sh
+uv sync --frozen --all-extras --dev --group browser
+uv run --group browser python -m playwright install chromium
+uv run --group browser pytest -m browser tests/browser
+uv run python scripts/benchmark.py --check --output .cache/benchmark-v040
+```
+
+To reproduce the portable application, build on 64-bit Windows in the frozen
+source environment, then install the pinned packaging tools:
+
+```powershell
+uv sync --frozen --extra studio --dev
+uv pip install --python .venv\Scripts\python.exe -r packaging\windows\requirements-build.txt
+uv run --no-sync python scripts\build_windows.py --dist-dir dist\v0.5.0
+```
+
+The build requirements pin **PyInstaller 6.22.3** and
+**pyinstaller-hooks-contrib 2026.9**. The script creates
+`dist\v0.5.0\UmapStudio\UmapStudio.exe` and `dist\v0.5.0\UmapStudio-0.5.0-windows-x64.zip` with the command above.
+Its default verification runs the frozen executable with Python removed from
+`PATH`, renders all five examples and the pocket reverse, and exports a full 4K
+PNG, SVG, PDF and project ZIP. `self-test.json` and `build-manifest.json` record
+these checks and bundled file hashes. This verification is offline and does not
+establish live provider availability or complete manual release acceptance.
+
+The nine core/HTTP CI configurations remain; two required Python 3.14 Chromium
+jobs test the canonical wheel on Ubuntu and Windows. Browser acceptance blocks
+external requests in both the browser and server/worker processes. Benchmark
+targets include A5 duplex output, one card, twelve 4K photo cards and an active-page
+preview. The target values are acceptance requirements, not measured guarantees.
 
 The benchmark and default gallery generator use synthetic snapshots. The release
 showcase uses the bundled real Kadıköy snapshot, creates the six themes, a guide,
@@ -344,7 +453,7 @@ this does not replace manual SVG editing acceptance. To test public providers:
 uv run pytest --live -m live
 ```
 
-For v0.3.0, 331 offline tests passed locally on Windows with Python 3.14.
+Historical v0.3.0 verification: 331 offline tests passed locally on Windows with Python 3.14.
 The candidate was also installed from its wheel and used to produce a 4K field card.
 The release owner waived three manual checks for v0.3.0: editing and reopening an SVG
 in Inkscape, a three-user pilot and three benchmark runs on a physical 4-core, 16 GB
@@ -364,6 +473,7 @@ minimal recipe. [Open an issue](https://github.com/U-C4N/Umap/issues).
 | Connect an assistant | [Local MCP workflow](docs/mcp.md) |
 | Understand the implementation | [Architecture and data ownership](docs/architecture.md) |
 | Check what changed and what was verified | [Release notes](docs/release-notes.md) · [Validation](docs/validation.md) |
+| Review the proposed 0.5.0 scope | [Research and roadmap (Türkçe)](docs/v0.5.0-plan.md) |
 | Publish a release | [GitHub/PyPI publishing guide](docs/publishing.md) |
 
 ## License and attribution

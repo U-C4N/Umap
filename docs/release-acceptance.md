@@ -1,4 +1,79 @@
-# v0.2.0 kabul yönergesi / release acceptance
+# v0.4.0 kabul yönergesi / release acceptance
+
+Bu sürümün kararlı yayını gerçek Inkscape kabulü, üç yeni kullanıcı pilotu ve
+fiziksel 4 çekirdek/16 GB cihazdaki üç başarılı benchmark koşusunu gerektirir.
+Önceki sürümlerin `waived` kararları geçerli değildir. Manuel sonuçlar henüz
+tamamlanmış sayılmaz; eksik katılımcı veya cihaz varsa aday yayımlanmadan bekler.
+
+## 0.4.0 için aynı aday paketi kullanın
+
+Başarılı `main` CI çalışmasının Ubuntu/Python 3.14 artifact'inden son sürüm
+bilgisi `0.4.0` olan wheel ve sdist dosyalarını indirin. SHA-256, commit SHA,
+CI run ID ve artifact ID kaydedin. Katılımcılar aynı wheel'i `[studio]` ile kurar;
+`python -m pip install "./umap_art-0.4.0-py3-none-any.whl[studio]"`.
+Kaynak checkout'u veya önceki PyPI paketi aynı aday değildir.
+
+### Üç yeni kullanıcı
+
+P1/P2/P3 Umap'i daha önce kullanmamış mimar/tasarımcı olmalı. Kurulumdan sonra
+süre tutun; yardım, hata ve manuel düzeltmeleri ayrı kaydedin. Her katılımcı:
+
+1. Studio'yu açar, bundled posteri üretir ve başlığı/temayı değiştirir. Draft
+   kaydının revision oluşturmadığını, **Uygula** ile tek revision oluştuğunu görür.
+2. Bir noktanın gerçek ankora göre konumunu ve sırasını değiştirir. Kamera kartında
+   fotoğraf, koordinat, gerçek kuzeye göre yön ve kısa not girer. Klavye alanlarıyla
+   aynı görev tamamlanabilmelidir.
+3. Cep rehberinin ön/arka yüzüne ve ayrı kartlara geçer; önizlemenin seçili sayfaya
+   ait olduğunu doğrular. PNG/SVG/PDF ve portable ZIP dışa aktarır.
+4. ZIP'i başka klasörde açar; ilk proje ve dıştaki fotoğraf dosyaları olmadan,
+   internet kapalıyken yeniden üretir. Geçerli snapshot ve fotoğraflar korunur.
+
+Kabul: üç kullanıcının üçü ilk faydalı çıktıyı en fazla 5 dakikada, bütün tanımlı
+görevleri en fazla 15 dakikada yardımsız/veri kaybetmeden bitirir. Küçük pilot
+eşikleri genel kullanıcı kitlesi için hız garantisi değildir.
+
+### Gerçek SVG düzenleme ve A5 baskı
+
+Projeyle verilen Space Grotesk Regular/Bold ve DejaVu Sans fallback fontlarını
+kurun; Inkscape sürümünü kaydedin. Poster, cep ve kamera SVG'lerinde başlığı
+`Kadıköy — Çığ, Iİıi` yapın; tek bir bina/yol/noktanın rengini değiştirin.
+Ayrı dosyaya kaydedin, kapatın ve yeniden açın. Metin düzenlenebilir, Türkçe glifler
+okunur, diğer geometri sabit ve sayfa ölçüsü korunmuş olmalı. Önce/sonra SVG ve
+ekran görüntülerini saklayın. A5 PDF'yi gerçek boyut/uzun kenardan çift taraflı
+basın; yüzlerin yönünü ve 148 × 210 mm ölçüsünü kontrol edin. Harici SVG
+değişikliklerinin recipe'ye geri aktarılması bu kabulün parçası değildir.
+
+### Fiziksel referans cihazda üç koşu
+
+Gerçek 4 fiziksel çekirdek/16 GB sınıfı cihaz kullanın; daha güçlü makinede CPU
+affinity sınırı koymak aynı kabul değildir. CPU, OS, Python, RAM ve güç modunu
+kaydedin. Aynı wheel'in kurulu olduğu ortamda adayın `scripts/benchmark.py`
+dosyasını checkout dışından üç ayrı çıktı klasörüyle `--check` çalıştırın.
+Her koşuda bütün zaman ve 2 GiB örneklenen backend/worker RSS hedefleri geçmeli:
+
+| Senaryo | Üst sınır |
+|---|---:|
+| Soğuk classic tam çıktı | 30 sn |
+| Sıcak aktif sayfa önizlemesi | 5 sn |
+| A5 cep rehberi, iki yüz tam çıktı | 60 sn |
+| Tek 4K fotoğraflı A5 kart | 30 sn |
+| On iki 4K fotoğraflı A5 kart | 240 sn |
+
+Yeni A5/kart sınırları kabul hedefidir; önceden ölçülmüş sonuç değildir. Sabit
+sentetik geometri ve fotoğraf hash'leri raporda bulunur. Browser RAM'i ayrıca
+raporlanabilir; 2 GiB backend hedefinin içine gizlice eklenmez veya onunla
+karıştırılmaz. Referans cihaz sonucunu geliştirme makinesinin sonucu yerine yazmayın.
+
+### Kanıt ve kararlı yayın
+
+Tüm kayıtlar aday SHA/wheel hash'ini ve tarihli gerçek sonucu içermeli. SVG
+önce/sonra dosyaları, anonim pilot tablosu ve üç benchmark raporu Release asset'i
+olarak eklenir. Şema 1 `release-evidence.json` yalnız gerçekten geçen üç grubu
+`passed` gösterir. Kaynak commit veya package byte'ları değişirse yeni adayın
+kanıtları gerekir. Kabul bitene kadar final-version paket taslak/CI artifact'i
+olarak tutulur; aynı dosyalar sonradan yeniden üretilmeden yayımlanır.
+
+## Tarihsel v0.2.0 kararı ve protokolü
 
 23 Ekim 2026 yayın kararı: yayın sorumlusu v0.2.0 için üç manuel yayın koşulunu
 açıkça kaldırdı: Inkscape'te düzenleme/kaydetme/yeniden açma kabulü, üç gerçek

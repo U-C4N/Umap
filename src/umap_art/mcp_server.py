@@ -99,10 +99,12 @@ def create_server(root: Path | str, *, provider_urls: dict[str, str] | None = No
     @server.tool(annotations=mutation)
     def edit_map(map_id: str, base_revision: int, changes: dict | None = None,
                  restore_revision: int | None = None, request_id: str | None = None):
-        """Patch title/subtitle/language/page/style/views/places or restore; then queue preview.
+        """Patch title/subtitle/language/page/style/views/places/area or restore; queue preview.
 
         Places replace the whole ordered list. Use selected search coordinates;
         rendering never searches place names. Poster/guide layouts use general view.
+        Area edits use resolved center/bbox coordinates. Uncovered extents require
+        refresh_map_data with the intended changes instead.
         """
         return call(workspace.edit_map, map_id, base_revision, changes, restore_revision, request_id)
 

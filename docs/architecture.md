@@ -32,7 +32,11 @@ Unavailable indexes/statistics cause an explicit error, never a global scan.
 Acquisition is bounded by elapsed time, decoded HTTP bytes, file/row-group counts
 and decoded Parquet size. Public-provider locks and caches are local to the cache
 directory. They do not claim to enforce an aggregate quota across every user's
-computer. There is no automatic endpoint rotation or paid fallback.
+computer. The built-in Overpass profile permits one primary request and one
+trusted global replica after a transport failure or HTTP 502/503/504, within
+the same acquisition budget. Custom endpoints remain fixed. Invalid, partial,
+oversized or rate-limited responses do not trigger this failover. There is no
+paid fallback.
 
 ## Persistence and reproducibility
 

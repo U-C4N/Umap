@@ -1,5 +1,92 @@
 # Umap hızlı başlangıç
 
+## Windows için Studio v0.5.0
+
+Studio ilk açılışta İngilizcedir. Sağ üstteki **English** menüsünden Türkçe dahil
+13 arayüz dili arasından seçim yapabilirsin. Basılı haritanın etiket dilini
+editör ayarlarından İngilizce veya Türkçe olarak ayrıca seçebilirsin.
+
+Windows için Studio sürümü **0.5.0**, PyPI'deki Python paketi **0.3.0**.
+Kullandığın sürümü Studio ana ekranının en altında veya Python
+ortamında `umap-art --version` komutuyla görebilirsin. [PyPI paketi](https://pypi.org/project/umap-art/0.3.0/)
+
+Windows 10/11 x64 için taşınabilir uygulamayı kullan:
+
+1. [Windows ZIP'ini indir](https://github.com/U-C4N/Umap/releases/download/v0.5.0/UmapStudio-0.5.0-windows-x64.zip) ve **tamamını** bir klasöre çıkar.
+2. İçindeki `UmapStudio` klasörünü açıp **`UmapStudio.exe`** dosyasına çift tıkla.
+   Önceki sürüm açıksa üst çubuktaki **⏻** düğmesiyle kapattıktan sonra yeni EXE'yi aç.
+3. Studio varsayılan tarayıcında açılır. Python kurman, terminal açman, ortam
+   etkinleştirmen veya Node kurman gerekmez.
+
+`_internal` klasörünü ve diğer yan dosyaları EXE'nin yanında tut. Taşırken bütün
+`UmapStudio` klasörünü birlikte taşı. Bu uygulama ZIP'i ile harita projesinin
+Studio içinden açılan `project.zip` arşivi farklı dosyalardır.
+
+Proje, taslak ve geçmiş varsayılan olarak
+`%LOCALAPPDATA%\umap-art\umap-art\studio` klasöründe saklanır; uygulama
+klasörünü değiştirmek bunları silmez. Üst çubuktaki **⏻ Studio’yu kapat** düğmesi
+taslağı koruyup yerel sunucuyu kapatır. Yalnız tarayıcı sekmesini kapatmak sunucuyu
+durdurmaz. EXE'ye yeniden çift tıklamak açık Studio oturumunu yeniden gösterir.
+Açılış hatasında Windows iletisi kayıt dosyasının yerini gösterir; kayıtlar proje
+alanındaki `logs\studio.log` dosyasında tutulur ve oturum anahtarını içermez.
+
+Python/CLI kullanımı alternatif olarak devam eder. Kaynak checkout'unda
+Python 3.12–3.14 ile:
+
+```sh
+python -m pip install ".[studio]"
+umap-art studio --workspace ./studio-workspace
+```
+
+**Aynı bölgeden çevrimdışı cep rehberi için** önce Kadıköy poster örneğini aç ve
+önizlemeyi bekle. Projelere dönüp **Kendi haritanı oluştur → Cep rehberi** yolunu
+izle. **Veri kaynağı** alanında **Kayıtlı bölge** seç, Kadıköy kaydını bul ve yeni
+bir başlık gir. **Haritayı oluştur** ile ayrı bir proje açılır. Kendi duraklarını
+ekleyip iki sayfalık A5 PDF ve proje ZIP'ini dışa aktarabilirsin. Çerçeve kayıtlı
+alanı aşarsa merkezi düzelt veya ölçek paydasını küçült.
+
+Tarayıcıda paketle gelen beş örnekten birini aç; başlık, tema ve noktaları düzenle.
+Taslak otomatik kaydolur, **Uygula** düğmesi tek bir kayıtlı revizyon oluşturur.
+Önizleme aktif sayfayı küçük PNG olarak gösterir; dışa aktarma seçilen kayıtlı
+revizyonun tam PNG/SVG/PDF ve ZIP çıktısını üretir. Cep rehberinin iki yüzü ve
+kamera kartları arasında revizyon oluşturmadan geçebilirsin. ZIP'i veya bütün
+proje klasörünü açarak snapshot ve fotoğraflarla çevrimdışı devam edebilirsin.
+
+Hesap ve API anahtarı gerekmez. Paketle gelen örnekler çevrimdışı çalışır; kendi
+yeni bölgenin verisini indirmek internet ve çalışan veri servisleri gerektirir.
+Veri edinimi başarısızsa tarifin ve taslağın korunur. Ekranda harita verisinin henüz
+indirilemediği yazılır; **Harita verisini yeniden indir** ile aynı tariften tekrar
+deneyebilirsin. Projeyi yeniden açınca da bu durum ve yeniden deneme düğmesi kalır.
+Başarısız veri yenileme önceki kayıtlı veriyi, revizyonu ve çıktıları değiştirmez.
+
+Varsayılan Overpass servisi bağlantı sorunu veya HTTP 502/503/504 döndürürse,
+toplam zaman/veri sınırları içinde tek bir güvenilen Overpass kopyası denenebilir.
+Kendi belirlediğin özel Overpass adresi bu genel kopyaya geçirilmez. Photon konum
+araması ve Overture deniz verisi ayrı işlemlerdir; ürün OSM API'yi otomatik bir
+harita indirme alternatifi olarak kullanmaz.
+
+**7 Kasım 2026 geliştirme gözlemi:** ilk canlı iş ana Overpass servisinden HTTP 502
+aldı. Sonraki ana servis ve güvenilen kopya denemeleri HTTP başlığı gelmeden zaman
+aşımına uğradı. Photon ve OSM API HTTPS kontrolleri 200 döndü.
+
+Aynı gün derlenmiş Windows uygulamasında özgün Kadıköy projesi için **Harita
+verisini yeniden indir** seçildiğinde normal veri edinimi, worker ve çizim işlemi
+**172,7 saniyede başarıyla tamamlandı**. Proje **1. revizyondan 2. revizyona** geçti;
+**2.874 harita öğesi** üretildi ve tanı listesi boştu. Bu başarılı iş ana
+`https://overpass-api.de/api/interpreter` adresini kullandı; kopyaya gerek kalmadı.
+OSM veri zamanı `2026-11-07T13:27:21Z`, Overture sürümü `2026-10-21.0` idi ve deniz
+verisi açıktı (`include_ocean=true`). Bu canlı yeniden deneme, ayrıca hazırlanan
+elle kurtarma ZIP'inden bağımsızdı. Kanıt `.cache/desktop-live-retry.json` dosyasında
+kayıtlıdır; bu sonuç bekleyen manuel sürüm kabullerinin tamamlandığı anlamına gelmez.
+
+Python CLI'daki `--no-browser`, tarayıcı açmadan yerel oturum adresini yazdırır.
+Studio ve MCP aynı workspace'e eşzamanlı sahip olamaz. Ayrıntılar ve Windows
+paketini yeniden üretme komutları: [Studio rehberi](studio.md).
+
+0.4.0 kararlı yayını gerçek SVG düzenleme, üç kullanıcı pilotu ve fiziksel referans
+cihaz testleri tamamlanana kadar bekler. Aşağıdaki v0.3.0 kurulum ve örnekleri
+önceki yayımlanan sürümün komutlarını kaydeder.
+
 Umap, açık harita verisinden PNG, düzenlenebilir SVG ve vektör PDF üretir.
 Paketle gelen örneği çevrimdışı deneyebilir, kendi bölgenin verisini çevrimiçi
 alabilirsin. Hesap veya API anahtarı gerekmez.

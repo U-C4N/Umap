@@ -3,6 +3,8 @@
 Install `.[mcp]` and launch `umap-art mcp --workspace <absolute-directory>` from
 the installed Python environment. The official SDK v2 runs the stdio transport.
 This server has no LLM provider dependency and needs no model API key.
+Studio is an independent optional adapter. A workspace has one active owner;
+stop Studio before opening that workspace in MCP, or choose a separate workspace.
 
 | Tool | Contract |
 |---|---|

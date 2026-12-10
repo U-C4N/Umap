@@ -133,6 +133,62 @@ def test_complete_evidence_accepts_only_recorded_candidate(manifest):
         candidate.validate_manifest(manifest, "0.3.0", SHA)
 
 
+def studio_manifest(manifest, version="0.4.0"):
+    value = json.loads(json.dumps(manifest))
+    value["version"] = version
+    for record in value["files"].values():
+        record["name"] = record["name"].replace(VERSION, version)
+    return value
+
+
+def test_studio_stable_requires_all_three_manual_groups_passed(manifest):
+    value = studio_manifest(manifest)
+    assert candidate.validate_manifest(value, "0.4.0", SHA) == value
+    for gate in ("inkscape", "pilot", "performance"):
+        changed = json.loads(json.dumps(value))
+        changed["manual"][gate]["status"] = "pending"
+        with pytest.raises(ValueError, match="not passed"):
+            candidate.validate_manifest(changed, "0.4.0", SHA)
+
+
+@pytest.mark.parametrize("version", ["0.4.0", "0.5.0"])
+def test_studio_stable_rejects_even_authorized_historical_waiver_schema(manifest, version):
+    value = studio_manifest(with_waivers(manifest, ("inkscape", "pilot", "performance")), version)
+    value["release_owner_authorization"]["version"] = version
+    with pytest.raises(ValueError, match="requires schema 1"):
+        candidate.validate_manifest(value, version, SHA)
+
+
+def browser_jobs():
+    jobs = [{"name": name, "status": "completed", "conclusion": "success"}
+            for name in sorted(candidate.STUDIO_BROWSER_JOBS)]
+    return {"total_count": len(jobs), "jobs": jobs}
+
+
+def test_studio_requires_both_real_browser_jobs():
+    candidate.validate_browser_jobs(browser_jobs())
+
+
+@pytest.mark.parametrize("mutation", ["missing", "duplicate", "skipped", "failure", "cancelled",
+                                      "running", "truncated"])
+def test_green_workflow_cannot_hide_missing_or_unsuccessful_browser_job(mutation):
+    value = browser_jobs()
+    if mutation == "missing":
+        value["jobs"].pop()
+        value["total_count"] -= 1
+    elif mutation == "duplicate":
+        value["jobs"].append(dict(value["jobs"][0]))
+        value["total_count"] += 1
+    elif mutation == "running":
+        value["jobs"][0]["status"] = "in_progress"
+    elif mutation == "truncated":
+        value["total_count"] += 1
+    else:
+        value["jobs"][0]["conclusion"] = mutation
+    with pytest.raises(ValueError):
+        candidate.validate_browser_jobs(value)
+
+
 @pytest.mark.parametrize("path,value", [
     (("schema_version",), "2"), (("ci_run_id",), True), (("artifact_id",), 0),
     (("files", "wheel", "name"), "../evil.whl"),
@@ -386,6 +442,27 @@ def test_release_uses_only_its_own_asset_and_fixed_github_api_paths(manifest, ru
     assert all(path.startswith("/repos/U-C4N/Umap/") for path in client.calls)
     assert not any("untrusted" in path or "example.com" in path for path in client.calls)
     assert not any(path.endswith("/zip") for path in client.calls)
+
+
+@pytest.mark.parametrize("passed", [True, False])
+@pytest.mark.parametrize("version", ["0.4.0", "0.5.0"])
+def test_studio_promotion_checks_browser_jobs_in_the_same_canonical_run(manifest, run, artifact,
+                                                                      passed, version):
+    event, client = fake_release(studio_manifest(manifest, version), run, artifact)
+    prefix = "/repos/" + candidate.REPOSITORY
+    release = client.data[f"{prefix}/releases/7"]
+    release["tag_name"] = f"v{version}"
+    client.data[f"{prefix}/git/ref/tags/v{version}"] = client.data.pop(
+        f"{prefix}/git/ref/tags/v0.2.0")
+    jobs = browser_jobs()
+    if not passed:
+        jobs["jobs"][0]["conclusion"] = "skipped"
+    client.data[f"{prefix}/actions/runs/123/jobs?per_page=100"] = jobs
+    if passed:
+        assert candidate.collect_candidate(event, client, version, SHA)["version"] == version
+    else:
+        with pytest.raises(ValueError, match="browser job has not passed"):
+            candidate.collect_candidate(event, client, version, SHA)
 
 
 @pytest.mark.parametrize("manifest", ["1", "2"], indirect=True)

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "umap-art"
-version = "0.3.0"
+version = "0.5.0"
 description = "Independent, keyless map artwork for Python, the command line, and MCP"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -23,9 +23,11 @@ Issues = "https://github.com/U-C4N/Umap/issues"
 
 [project.optional-dependencies]
 mcp = ["mcp>=2.3,<3"]
+studio = ["starlette>=0.48,<2", "uvicorn>=0.35,<1"]
 
 [dependency-groups]
 dev = ["pytest>=8", "pytest-cov>=6", "ruff>=0.11", "build>=1.2", "pypdf>=5", "Pillow>=11", "psutil>=6"]
+browser = ["playwright>=1.50,<2"]
 
 [project.scripts]
 umap-art = "umap_art.cli:main"
@@ -35,7 +37,7 @@ packages = ["src/umap_art"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["live: opt-in requests to public data services"]
+markers = ["live: opt-in requests to public data services", "browser: real Studio browser acceptance"]
 
 [tool.ruff]
 target-version = "py312"
